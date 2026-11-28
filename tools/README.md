@@ -1,0 +1,58 @@
+﻿# tools\ —— 工具脚本
+
+| 文件 | 用途 | 状态 |
+|---|---|---|
+| `mfm-tool.ps1` | `data1.mfm` 容器：`list` / `verify` / `extract` / `replace` | ✅ 可用（迁自 `世纪战略-Re`，2026-11-28） |
+
+## 1. `mfm-tool.ps1` 用法
+
+```powershell
+# 列出成员（可同时导出 CSV）
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\mfm-tool.ps1 -Action list `
+  -Mfm out\game\data1.mfm -Csv out\tmp\data1-files.csv
+
+# 校验容器不变量
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\mfm-tool.ps1 -Action verify -Mfm out\game\data1.mfm
+
+# 导出并解压一个 .pak（24 字节头 + RLE → BMP）；输出按当前工作目录拼接
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\mfm-tool.ps1 -Action extract `
+  -Mfm out\game\data1.mfm -Path /SystemPak/Cursor.pak -File cursor.bmp
+
+# 替换一个 .pak 并输出新容器（不覆盖原文件）
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\mfm-tool.ps1 -Action replace `
+  -Mfm out\game\data1.mfm -Path /SystemPak/Cursor.pak `
+  -File doc\reverse\evidence\Cursor.bmp -Out data1.mod.mfm
+```
+
+参数：`-Action` 必填；`-Mfm` 容器路径（默认 `.\data1.mfm`）；`-Path` 容器内路径（如 `/SystemPak/Cursor.pak`）；`-File` extract 输出 / replace 输入；`-Out` replace 输出的新容器；`-Csv` list 导出清单。
+`extract` / `replace` 的相对路径按**当前工作目录**解析，建议先 `cd out\tmp`（或 `out\mfm`）再执行。
+
+## 2. 迁移后实测（2026-11-28）
+
+对原版 `世纪战略\世纪战略\data1.mfm`（56,337,307 B，SHA-256 `B12BF46C…E71AAD`）：
+
+| 命令 | 结果 |
+|---|---|
+| `verify` | `VERDICT: OK`；files 658，dataStart 15,621，`sum(len)` 56,321,686，末尾对齐 56,337,307 |
+| `extract /SystemPak/Cursor.pak` | 53,591 B 成员 → 216,248 B BMP，SHA-256 `EECB8338…CA8A2` = `doc\reverse\evidence\Cursor.bmp` |
+| `replace`（用上一步 BMP） | 输出 56,326,969 B，SHA-256 `0B208B50…36AE` = 迁移的 `out\mfm\data1.mod.mfm`（两次输出逐字节相同） |
+
+> 迁移时对脚本的唯一改动：头部注释里的报告引用路径改为新位置（`doc\reverse\core\世纪战略-分析报告.md §11 附录 A`）。脚本本体逻辑一字未改，BOM 保留、`Parser::ParseFile` 语法校验 0 错误。当前哈希 `C7591966…E793C`。
+> 原始脚本（改前）SHA-256 `C20A735A…50671`，大小 6,208 B；现 6,257 B。
+
+## 3. 约定
+
+1. **`.ps1` 必须是 UTF-8 带 BOM + LF**：PowerShell 5.1 读无 BOM 文件按 ANSI（GBK）处理，中文注释会直接引发语法错误。用编辑工具修改后**必须重新补 BOM**。
+2. **本机执行策略禁止直接运行 `.ps1`**：一律 `powershell -NoProfile -ExecutionPolicy Bypass -File <脚本>`。
+3. **`.bat` 必须纯 ASCII**（cmd 按 GBK 读行，GBK 尾字节可能是 `|` 或 `^`，`chcp` 救不了）。
+4. 只读优先：解析 / 导出类操作不写源文件；`replace` 一律输出到新文件。
+
+## 4. 计划中的工具
+
+| 工具 | 用途 | 依赖 |
+|---|---|---|
+| `mfm-pack.ps1` | 正式化：批量导出 / 回写 + 容器不变量自检 | 格式结论（报告 §11） |
+| `pa1-dump` | `.pa1`（`PAKB`）帧表解析 / 导出 | U3 / U12 解决后 |
+| `ren-parse` | `TgsUnit.ren` 单位记录解析 | U5 / U7 |
+| `mis-parse` | `.mis` 任务结构解析 | U4 |
+| `save-parse` / `save-edit` | `.Tgs` 存档只读解析 / 写入 | U10（校验和结论） |

@@ -1,0 +1,73 @@
+# ============================================================
+# ShiJiZhanLue-Win11-Toolkit  .gitignore
+#
+# 入库原则：只提交【源码 / 脚本 / 文档 / 配置 / 证据文本与小图】。
+# 不需要入库的东西（游戏本体、构建产物、运行日志、大体积派生物、备份）
+# 全部在下方显式定义；证据样本（Cursor.bmp / data1.mfm-files.csv）是有意入库的。
+# ============================================================
+
+# ---------- 构建产物（build\*.bat 可重新生成） ----------
+/bin/*.dll
+/bin/*.exe
+/shim/probe/probe.exe
+/editor/**/bin/
+/editor/**/obj/
+/editor/.vs/
+*.exe
+*.dll
+
+# ---------- 运行时日志 / 帧导出 / 崩溃转储 ----------
+/bin/*.log
+/bin/dump/
+/out/workflow/
+*.log
+*.err
+*.dmp
+
+# ---------- 游戏本体（第三方版权，需自备）：任何位置都不入库 ----------
+# Tgs.exe / data1.mfm / TgsUnit.ren / Mission / Standard / Save / Sound / *.avi
+/out/game/
+/game/
+*.mfm
+*.avi
+*.wav
+*.mis
+*.MIS
+*.ren
+*.REN
+*.Tgs
+*.tgs
+*.sav
+*.pa1
+*.PA1
+*.pak
+*.PAK
+# 如需把小型证据样本（.ren / .mis / .Tgs 等）入库，用 git add -f 或在此加 ! 例外。
+
+# ---------- 大体积派生物（各约 56 MB；可由 tools\mfm-tool.ps1 逐字节重建） ----------
+/out/mfm/
+
+# ---------- 临时目录 / 注册表与存档备份 ----------
+/out/tmp/
+/out/backup/
+.tmp/
+
+# ---------- 发布产物（dist\make-release.ps1 生成；附件走 GitHub Release，不入库） ----------
+/dist/staging/
+/dist/*.zip
+/dist/SHA256SUMS.txt
+
+# ---------- 编辑器 / IDE 本地文件 ----------
+*.user
+*.suo
+*.cache
+/editor/**/TestResults/
+.vscode/
+
+# ---------- 杂项 ----------
+*.tmp
+*.bak
+Thumbs.db
+desktop.ini
+.DS_Store
+__pycache__/
