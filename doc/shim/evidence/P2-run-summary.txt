@@ -1,0 +1,141 @@
+P2 中间层原型运行证据摘要（2026-11-28）
+===========================================
+
+源日志: out\game\ddraw-proxy.log
+源日志大小: 1199737 B
+源日志 SHA-256: C121604D39FE4C0459BA37056593B87C5076313EFF06147FAFEFF2C243FD92FD
+总行数: 19831
+
+运行观察目录: out\p1\run-20261128-225015\（observe.log、shot-120s.png）
+运行时长: 203.33 s，退出码 0；游戏文件 0 变化；无 Application Error
+
+调用类型统计（排除 [new surface] 行）:
+    18970  Surface::BltFast
+      194  Surface::GetDC
+      194  Surface::ReleaseDC
+      115  Surface::Lock
+      115  Surface::Unlock
+       41  IDirectDraw4::CreateSurface
+       38  Surface::Release -> ref=0
+       32  surf_SetColorKey [stub->DD_OK]
+        6  IDirectDraw4::SetCooperativeLevel
+        3  caller ret=745c5ec2 module='C:\WINDOWS\SYSTEM32\apphelp.dll' -> GAME/SHIM
+        3  Surface::Restore
+        3  IDirectDraw4::QueryInterface
+        3  IDirectDraw4::SetDisplayMode
+        3  IDirectDraw4::Release -> ref=1
+        3  -> same object
+        2  [present] frame=1 3070x1536 bpp=16 window=3070x1536
+        1  [present] frame=3840 3070x1536 bpp=16 window=3070x1536
+        1  [present] frame=3960 3070x1536 bpp=16 window=3070x1536
+        1  [present] frame=3600 3070x1536 bpp=16 window=3070x1536
+        1  [present] frame=3720 3070x1536 bpp=16 window=3070x1536
+        1  [present] frame=4320 3070x1536 bpp=16 window=3070x1536
+        1  [present] frame=4440 3070x1536 bpp=16 window=3070x1536
+        1  [present] frame=4080 3070x1536 bpp=16 window=3070x1536
+        1  [present] frame=4200 3070x1536 bpp=16 window=3070x1536
+        1  [present] frame=3000 3070x1536 bpp=16 window=3070x1536
+
+关键调用（前 80 行）:
+  DirectDrawCreate -> fake IDirectDraw4 009a8138
+  IDirectDraw4::SetCooperativeLevel(hwnd=004104ee flags=0x11) -> DD_OK
+  IDirectDraw4::SetDisplayMode(3070 x 1536 x 16 refresh=0 flags=0x0) -> DD_OK（记录模式）
+  IDirectDraw4::CreateSurface(flags=0x00000001 0x0 bpp=0 caps=0x00000200)
+  IDirectDraw4::CreateClipper(flags=0x0) -> 009a80a0
+  IDirectDraw4::CreateSurface(flags=0x00000007 3070x1536 bpp=0 caps=0x00000840)
+  IDirectDraw4::CreateSurface(flags=0x00000007 41x41 bpp=0 caps=0x00000840)
+  IDirectDraw4::CreateSurface(flags=0x00000007 328x656 bpp=0 caps=0x00000840)
+  IDirectDraw4::CreateSurface(flags=0x00000007 280x14 bpp=0 caps=0x00000840)
+  IDirectDraw4::CreateSurface(flags=0x00000007 220x218 bpp=0 caps=0x00000840)
+  IDirectDraw4::CreateSurface(flags=0x00000007 450x240 bpp=0 caps=0x00000840)
+  IDirectDraw4::CreateSurface(flags=0x00000007 360x120 bpp=0 caps=0x00000840)
+  IDirectDraw4::CreateSurface(flags=0x00000007 360x240 bpp=0 caps=0x00000840)
+  IDirectDraw4::CreateSurface(flags=0x00000007 450x240 bpp=0 caps=0x00000840)
+  IDirectDraw4::CreateSurface(flags=0x00000007 450x240 bpp=0 caps=0x00000840)
+  IDirectDraw4::CreateSurface(flags=0x00000007 540x240 bpp=0 caps=0x00000840)
+  IDirectDraw4::CreateSurface(flags=0x00000007 450x360 bpp=0 caps=0x00000840)
+    [present] frame=1 3070x1536 bpp=16 window=3070x1536
+  IDirectDraw4::SetCooperativeLevel(hwnd=004104ee flags=0x8) -> DD_OK
+  Surface::Release -> ref=0
+  Surface::Release -> ref=0
+  Surface::Release -> ref=0
+  Surface::Release -> ref=0
+  Surface::Release -> ref=0
+  Surface::Release -> ref=0
+  Surface::Release -> ref=0
+  Surface::Release -> ref=0
+  Surface::Release -> ref=0
+  Surface::Release -> ref=0
+  Surface::Release -> ref=0
+  Surface::Release -> ref=0
+  DirectDrawCreate -> fake IDirectDraw4 009a39a0
+  IDirectDraw4::SetCooperativeLevel(hwnd=004104ee flags=0x11) -> DD_OK
+  IDirectDraw4::SetDisplayMode(640 x 480 x 16 refresh=0 flags=0x0) -> DD_OK（记录模式）
+  IDirectDraw4::CreateSurface(flags=0x00000001 0x0 bpp=0 caps=0x00000200)
+  IDirectDraw4::CreateSurface(flags=0x00000007 640x480 bpp=0 caps=0x00000840)
+  IDirectDraw4::CreateSurface(flags=0x00000007 41x41 bpp=0 caps=0x00000840)
+  IDirectDraw4::CreateSurface(flags=0x00000007 328x656 bpp=0 caps=0x00000840)
+  IDirectDraw4::CreateSurface(flags=0x00000007 280x14 bpp=0 caps=0x00000840)
+  IDirectDraw4::CreateSurface(flags=0x00000007 220x218 bpp=0 caps=0x00000840)
+  IDirectDraw4::CreateSurface(flags=0x00000007 450x240 bpp=0 caps=0x00000840)
+  IDirectDraw4::CreateSurface(flags=0x00000007 360x120 bpp=0 caps=0x00000840)
+  IDirectDraw4::CreateSurface(flags=0x00000007 360x240 bpp=0 caps=0x00000840)
+  IDirectDraw4::CreateSurface(flags=0x00000007 450x240 bpp=0 caps=0x00000840)
+  IDirectDraw4::CreateSurface(flags=0x00000007 450x240 bpp=0 caps=0x00000840)
+  IDirectDraw4::CreateSurface(flags=0x00000007 540x240 bpp=0 caps=0x00000840)
+  IDirectDraw4::CreateSurface(flags=0x00000007 450x360 bpp=0 caps=0x00000840)
+  IDirectDraw4::SetCooperativeLevel(hwnd=004104ee flags=0x8) -> DD_OK
+  Surface::Release -> ref=0
+  Surface::Release -> ref=0
+  Surface::Release -> ref=0
+  Surface::Release -> ref=0
+  Surface::Release -> ref=0
+  Surface::Release -> ref=0
+  Surface::Release -> ref=0
+  Surface::Release -> ref=0
+  Surface::Release -> ref=0
+  Surface::Release -> ref=0
+  Surface::Release -> ref=0
+  Surface::Release -> ref=0
+  DirectDrawCreate -> fake IDirectDraw4 009a3968
+  IDirectDraw4::SetCooperativeLevel(hwnd=004104ee flags=0x11) -> DD_OK
+  IDirectDraw4::SetDisplayMode(3070 x 1536 x 16 refresh=0 flags=0x0) -> DD_OK（记录模式）
+  IDirectDraw4::CreateSurface(flags=0x00000001 0x0 bpp=0 caps=0x00000200)
+  IDirectDraw4::CreateSurface(flags=0x00000007 3070x1536 bpp=0 caps=0x00000840)
+  IDirectDraw4::CreateSurface(flags=0x00000007 41x41 bpp=0 caps=0x00000840)
+  IDirectDraw4::CreateSurface(flags=0x00000007 328x656 bpp=0 caps=0x00000840)
+  IDirectDraw4::CreateSurface(flags=0x00000007 280x14 bpp=0 caps=0x00000840)
+  IDirectDraw4::CreateSurface(flags=0x00000007 220x218 bpp=0 caps=0x00000840)
+  IDirectDraw4::CreateSurface(flags=0x00000007 450x240 bpp=0 caps=0x00000840)
+  IDirectDraw4::CreateSurface(flags=0x00000007 360x120 bpp=0 caps=0x00000840)
+  IDirectDraw4::CreateSurface(flags=0x00000007 360x240 bpp=0 caps=0x00000840)
+  IDirectDraw4::CreateSurface(flags=0x00000007 450x240 bpp=0 caps=0x00000840)
+  IDirectDraw4::CreateSurface(flags=0x00000007 450x240 bpp=0 caps=0x00000840)
+  IDirectDraw4::CreateSurface(flags=0x00000007 540x240 bpp=0 caps=0x00000840)
+  IDirectDraw4::CreateSurface(flags=0x00000007 450x360 bpp=0 caps=0x00000840)
+  IDirectDraw4::CreateSurface(flags=0x00000007 640x480 bpp=0 caps=0x00000840)
+  IDirectDraw4::CreateSurface(flags=0x00000007 145x276 bpp=0 caps=0x00000840)
+    [present] frame=1 3070x1536 bpp=16 window=3070x1536
+    [present] frame=120 3070x1536 bpp=16 window=3070x1536
+
+日志末尾 20 行:
+  Surface::Restore() -> DD_OK
+  Surface::Restore() -> DD_OK
+  Surface::Restore() -> DD_OK
+  Surface::BltFast(dx=0 dy=0 src=009ae640) primary(dst)=1
+  IDirectDraw4::SetCooperativeLevel(hwnd=004104ee flags=0x8) -> DD_OK
+  Surface::Release -> ref=0
+  Surface::Release -> ref=0
+  Surface::Release -> ref=0
+  Surface::Release -> ref=0
+  Surface::Release -> ref=0
+  Surface::Release -> ref=0
+  Surface::Release -> ref=0
+  Surface::Release -> ref=0
+  Surface::Release -> ref=0
+  Surface::Release -> ref=0
+  Surface::Release -> ref=0
+  Surface::Release -> ref=0
+  Surface::Release -> ref=0
+  Surface::Release -> ref=0
+  IDirectDraw4::Release -> ref=1

@@ -1,0 +1,27 @@
+=== 世纪战略 DirectDraw probe ===
+os              : Windows 6.2 build 602931718
+screen          : 3070x1536  desktop_bpp=32
+hwnd            : 0x0011059A  (visible=1)
+DirectDrawCreate(NULL)                       hr=0x00000000  DD_OK                        OK
+QueryInterface(IDirectDraw2)                 hr=0x00000000  DD_OK                        OK
+QueryInterface(IDirectDraw4)                 hr=0x00000000  DD_OK                        OK
+EnumDisplayModes                             hr=0x00000000  DD_OK                        OK
+  modes total=87  8bpp=29 16bpp=29 24bpp=0 32bpp=29
+  first 8bpp modes: 640x480 800x600 1024x768 1152x864 1280x960 1400x1050 1600x1200 1920x1440 2048x1536 2560x1920 854x480 1280x720 1366x768 1920x1080 2560x1440
+SetCooperativeLevel(EXCLUSIVE|FULLSCREEN)    hr=0x00000000  DD_OK                        OK
+SetDisplayMode(640x480x8)                    hr=0x80004001  DDERR_UNSUPPORTED            FAIL
+SetDisplayMode(800x600x8)                    hr=0x80004001  DDERR_UNSUPPORTED            FAIL
+SetDisplayMode(1024x768x8)                   hr=0x80004001  DDERR_UNSUPPORTED            FAIL
+SetDisplayMode(640x480x16)                   hr=0x80004001  DDERR_UNSUPPORTED            FAIL
+SetDisplayMode(640x480x32)                   hr=0x80004001  DDERR_UNSUPPORTED            FAIL
+SetDisplayMode(320x240x24)                   hr=0x80004001  DDERR_UNSUPPORTED            FAIL
+SetDisplayMode(640,480,8) [for PRIMARY]      hr=0x80004001  DDERR_UNSUPPORTED            FAIL
+CreatePalette(8bit, 256 entries)             hr=0x00000000  DD_OK                        OK
+Palette.SetEntries(0..255)                   hr=0x00000000  DD_OK                        OK
+SetCooperativeLevel(NORMAL)                  hr=0x00000000  DD_OK                        OK
+CreateSurface(PRIMARY, NORMAL)               hr=0x00000000  DD_OK                        OK
+  normal surface: 3838x1920 bpp=32 flags=0x0000100F caps=0x1000C200
+CreateSurface(640x480x8 OFFSCREEN, NORMAL)   hr=0x00000000  DD_OK                        OK
+  offscreen lpSurface=0x01710358 pitch=640 bpp=8
+screen after    : 3838x1920
+=== done ===

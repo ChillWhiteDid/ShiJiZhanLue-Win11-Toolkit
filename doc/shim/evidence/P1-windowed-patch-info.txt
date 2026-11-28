@@ -1,0 +1,6 @@
+P1 实验：把 FUN_0043c230 的窗口模式分支强制走通（不改原版 Tgs.exe）
+文件: out\p1\Tgs-windowed-test.exe（out\game\Tgs.exe 的副本）
+补丁: 文件偏移 0x3C48A: 0x74 (JZ) -> 0x75 (JNZ)
+对应 VA 0x43C48A（JZ 0x0043C49B，检查 DAT_00601418==0 则进独占分支）
+效果: 运行期强制 fall-through 到 DDSCL_NORMAL(8) 窗口分支，跳过 SetDisplayMode
+原版文件未被修改（哈希 79A76037…B309F）

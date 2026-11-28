@@ -24,6 +24,9 @@
 *.err
 *.dmp
 
+# doc/shim/evidence 下的文本证据（P1/P2 运行日志）需要入库
+!/doc/shim/evidence/*.log
+
 # ---------- 游戏本体（第三方版权，需自备）：任何位置都不入库 ----------
 # Tgs.exe / data1.mfm / TgsUnit.ren / Mission / Standard / Save / Sound / *.avi
 /out/game/
@@ -50,6 +53,8 @@
 # ---------- 临时目录 / 注册表与存档备份 ----------
 /out/tmp/
 /out/backup/
+/out/p1/
+/out/p2/
 .tmp/
 
 # ---------- 发布产物（dist\make-release.ps1 生成；附件走 GitHub Release，不入库） ----------

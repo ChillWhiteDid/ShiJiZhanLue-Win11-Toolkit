@@ -1,0 +1,18 @@
+﻿[22:27:22.711] game dir : C:\Users\songw\Documents\Repository\REA\世纪战略\ShiJiZhanLue-Win11-Toolkit\out\game
+[22:27:22.732] exe      : C:\Users\songw\Documents\Repository\REA\世纪战略\ShiJiZhanLue-Win11-Toolkit\out\game\Tgs.exe
+[22:27:22.740] screen   : 3838x1920
+[22:27:22.773] started pid=4808 at 22:27:22.744
+[22:27:23.473] window: hwnd=0x001F0584 vis=True enabled=True class='#32770' rect=1823,868,2023,1059 title='Tgs'
+[22:27:23.480] window:   child class='Button' text='确定'
+[22:27:23.487] window:   child class='Static' text='SetDisplayMode fail'
+[22:27:23.493] window: hwnd=0x004704FE vis=True enabled=False class='Tgs' rect=0,0,3838,1920 title='Tgs'
+[22:27:23.517] window:   child class='MapWindowClass' text=''
+[22:27:23.523] window: hwnd=0x001704EE vis=False enabled=False class='MSCTFIME UI' rect=0,0,0,0 title='MSCTFIME UI'
+[22:27:23.528] window: hwnd=0x0016059A vis=False enabled=False class='IME' rect=0,0,0,0 title='Default IME'
+[22:27:23.555] auto-ok: dialog=0x001F0584 clicked=True
+[22:27:23.714] tick 0.9s alive pid=4808 cpu=0.23s ws=0MB windows=7
+[22:27:23.829] process exited after 1.08s  exitcode=0 (0x00000000)
+[22:27:23.837] screen after : 3838x1920
+[22:27:23.917] event: (no Application Error/1000/1001/1026 events)
+[22:27:23.947] game files unchanged
+[22:27:23.963] evidence dir: C:\Users\songw\Documents\Repository\REA\世纪战略\ShiJiZhanLue-Win11-Toolkit\out\p1\run-20261128-222722

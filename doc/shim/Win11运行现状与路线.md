@@ -2,114 +2,173 @@
 
 | 项 | 值 |
 |---|---|
-| 状态 | **规划中，尚未实现、尚未在 Win11 实测运行原版** |
+| 状态 | **P1 已完成（2026-11-28）**；P2 原型进行中（假 DirectDraw 已过图形初始化 + 90 s 片头 AVI，203 s 自动退出待查） |
 | 更新 | 2026-11-28 |
-| 依据 | [`../reverse/core/世纪战略-分析报告.md`](../reverse/core/世纪战略-分析报告.md)（v1.3）§2 / §11；同机先例 `..\..\..\..\ShuiHu\ShuiHu-Win11-Layer\` |
-| 对应路线 | P1（实测）→ P2（中间层），见仓库 [`README.md`](../../README.md) §5 |
+| 依据 | [`P1-兼容性实测.md`](P1-兼容性实测.md)（实测证据）；[`../reverse/core/世纪战略-分析报告.md`](../reverse/core/世纪战略-分析报告.md) 附录 B；同机先例 `..\..\..\..\ShuiHu\ShuiHu-Win11-Layer\` |
+| 对应路线 | P1 ✅ → P2 ⬜，见仓库 [`README.md`](../../README.md) §5 |
 
-> **先说明边界**：截至 2026-11-28，原版 `Tgs.exe` 只在**静态分析**层被检查过，**没有在 Windows 11 上运行过**（历史上未获运行授权）。所以下文凡是「Win11 上会怎样」的内容一律是 `[推断]`，必须由 P1 的探针实测确认，不能当成结论引用。
+## 0. 一句话结论（P1 实测）
 
-## 0. 一句话
+**Win11 本机 `IDirectDraw::SetDisplayMode` 对全部候选模式（8/16/24/32bpp）一律返回 `0x80004001 DDERR_UNSUPPORTED`。** 原版 `Tgs.exe` 在图形初始化时调用 `SetDisplayMode(GetSystemMetrics 宽高, 16bpp, 0, 0)`（独占全屏），收到失败后弹出 `SetDisplayMode fail` 并**干净退出（退出码 0）**，不是崩溃。因此中间层必须：
 
-原版是 1999 年 MSVC + 静态 CRT 的 32 位 Win32 程序，图形走 **DirectDraw（仅 1 个导入 `DirectDrawCreate`）+ GDI 软件绘制**，视频走 MCI（`mciSendCommandA`），音效走 DirectSound（ordinal 1）。它与同机《水浒传之梁山好汉》高度同型；后者的 Win11 故障根因已实测为 **DirectDraw 8bpp 显示模式设不了**（`SetDisplayMode(640,480,8)` → `DDERR_UNSUPPORTED`），本作是否同一根因**待探针确认**。
+1. 接管 `IID_IDirectDraw4`；
+2. 让 `SetCooperativeLevel` / `SetDisplayMode` **假成功**；
+3. 按 **16bpp（RGB565）** 提供主表面/离屏表面，并在呈现时转 32bpp。
 
-## 1. 已有证据 `[观察]`（报告 §2.4 / §11）
+> 注意：旧假设「与《水浒传》一样是 8bpp + 调色板」**已被实测推翻**——本作请求 **16bpp**。
+
+## 1. P1 实测结论（2026-11-28）
+
+### 1.1 DirectDraw 能力探针 `[观察]`
+
+`shim\probe\probe.exe` 在 Win11（VMware SVGA 3D，桌面 3838×1920 @32bpp）实测：
+
+| 能力 | 结果 |
+|---|---|
+| `DirectDrawCreate(NULL)` | `DD_OK` |
+| `QueryInterface(IDirectDraw2)` / `(IDirectDraw4)` | 均 `DD_OK` |
+| `EnumDisplayModes` | `DD_OK`；87 模式（8bpp 29 / 16bpp 29 / 32bpp 29） |
+| `SetCooperativeLevel(EXCLUSIVE｜FULLSCREEN)` | `DD_OK` |
+| `SetDisplayMode` 任意模式（8/16/24/32bpp） | **全部 `DDERR_UNSUPPORTED`** |
+| `SetCooperativeLevel(NORMAL)` + `CreateSurface(PRIMARY)` | `DD_OK`，`3838×1920 32bpp` |
+| `CreateSurface(640×480×8 OFFSCREEN)` + `Lock` | `DD_OK`，`pitch=640` |
+| `CreatePalette` / `SetEntries` | `DD_OK` |
+
+### 1.2 原版运行 `[观察]`
+
+`tools\observe-game.ps1 -Seconds 20 -AutoOk`（未修改 Tgs.exe）：
+
+| 项 | 观察 |
+|---|---|
+| 窗口 | 顶层类 `Tgs`（`WS_POPUP`，`0,0,3838,1920`）+ 子窗类 `MapWindowClass` |
+| 对话框 | `#32770`，标题 `Tgs`，正文 **`SetDisplayMode fail`**，按钮「确定」 |
+| 退出 | 点确定后 **1.08 s 内退出，退出码 0**；无事件日志、无崩溃 |
+| 文件 | 游戏目录 49 个文件前后 **0 变化**；`HKCU\Software\TGS` 前后都不存在 |
+
+### 1.3 静态定位（图形初始化链）
+
+完整专题见 [`../reverse/topics/世纪战略-图形初始化链.md`](../reverse/topics/世纪战略-图形初始化链.md)。摘要：
+
+```
+FUN_0043c9d0（WinMain）
+  → 宽高 = GetSystemMetrics(SM_CXSCREEN/SM_CYSCREEN)
+  → FUN_00418b60() 读 TgsUnit.ren
+  → FUN_0043c230 图形初始化
+       DirectDrawCreate(0,&dd,0)                 // VA 0x43C433
+       dd->QueryInterface(IID_IDirectDraw4)      // GUID @0x44A920；VA 0x43C476
+       if (DAT_00601418 == 0) {                  // 独占全屏（默认）
+         SetCooperativeLevel(hwnd, 0x11)         // VA 0x43C4A1
+         SetDisplayMode(宽, 高, 0x10, 0, 0)      // VA 0x43C4D4 ← 第一处失败
+         → 失败：MessageBox("SetDisplayMode fail" @0x454B84) → DestroyWindow → return 0
+       } else {                                  // 窗口分支
+         SetCooperativeLevel(hwnd, 8)            // DDSCL_NORMAL，跳过 SetDisplayMode
+       }
+```
+
+- 请求的位深是 **`0x10` = 16bpp**；宽高来自 `GetSystemMetrics`（本机 DPI 虚拟化下 3070×1536）。
+- 其它两处 `DirectDrawCreate`：`0x43D432`（`FUN_0043d3a0`）、`0x43DA09`（`FUN_0043d980`），疑似 AVI 路径，未分析 `[未知]`。
+- 窗口模式开关 `DAT_00601418`（`0x601418`）写点未找到（U15）。
+
+### 1.4 窗口模式补丁实验 `[观察]`
+
+在只读副本上把 VA `0x43C48A` 的 `JZ`→`JNZ`（文件偏移 `0x3C48A`），强制走 `DDSCL_NORMAL` 分支：
+
+- 跳过 `SetDisplayMode`，但随后弹出 **`DirectDraw Init FAILED`**，仍未进入主菜单；干净退出；文件 0 变化。
+- **结论：窗口模式补丁不是完整解法**，中间层仍必需（具体失败调用 U16，需 P2 日志 shim）。
+
+## 2. 已有静态证据（导入表，报告 §2.4）`[观察]`
 
 | 导入 DLL | 函数数 | 关键 API / 结论 |
 |---|---|---|
-| `KERNEL32.dll` | 76 | `CreateFileA` / `ReadFile` / `WriteFile`、`GlobalAlloc`、`GetACP` |
-| `USER32.dll` | 31 | `CreateWindowExA`、`GetMessageA` / `DispatchMessageA`、`DrawTextA` → 经典消息循环 + 自绘窗口 |
-| `GDI32.dll` | 18 | `SetDIBitsToDevice`、`GetPixel` / `SetPixel`、`TextOutA` → 软件绘制调色板位图 |
-| `DDRAW.dll` | **1** | `DirectDrawCreate`（其余 DirectDraw 调用走 COM vtable，静态导入表不可见） |
-| `WINMM.dll` | 14 | `mmio*`（RIFF）、`mciSendCommandA`（播 AVI）、`aux*`（音量） |
-| `DSOUND.dll` | **1** | ordinal `1`（通常对应 `DirectSoundCreate`） |
+| `KERNEL32.dll` | 76 | 文件/内存管理、代码页 |
+| `USER32.dll` | 31 | 经典消息循环 + 自绘窗口 |
+| `GDI32.dll` | 18 | `SetDIBitsToDevice`、`GetPixel/SetPixel`、`TextOutA` → 软件绘制 |
+| `DDRAW.dll` | **1** | `DirectDrawCreate`（其余调用走 COM vtable，静态导入不可见） |
+| `WINMM.dll` | 14 | `mmio*`、`mciSendCommandA`（AVI）、`aux*`（音量） |
+| `DSOUND.dll` | **1** | ordinal 1（DirectSoundCreate） |
 
-否定证据：**无** `WS2_32` / `WININET`（不联网）、**无** `D3D8/9`（纯 2D）、**无** `MSVCRT`（静态 CRT）。
-程序**未加壳、未加密**（熵 6.24），改数据 / patch 代码都没有壳与签名障碍（报告 §2.6）。
+否定证据：无 `WS2_32`/`WININET`（不联网）、无 `D3D8/9`（纯 2D）、无 `MSVCRT`（静态 CRT）；未加壳（熵 6.24）。
 
-## 2. 风险假设 `[推断]`（待实测）
+## 3. P1 验收（已完成）
 
-| # | 假设 | 依据 | 若不成立的影响 |
-|---|---|---|---|
-| H1 | 游戏请求 **8bpp 调色板显示模式**（分辨率未知，常见 640×480） | 1999 年、GDI `SetDIBitsToDevice` + 索引色位图 | 若请求 16/32bpp，则 Win11 可能直接可跑，中间层只需缩放窗口 |
-| H2 | Win11 上 `SetDisplayMode(..., 8bpp)` 返回失败（`DDERR_UNSUPPORTED`） | 同机《水浒传》实测 `0x80004001`；Win11 已不支持 8bpp 全屏模式 | 若返回成功，故障点可能在别处（CreateSurface / 调色板 / AVI 切模式） |
-| H3 | 设模式失败后游戏没有健壮回退，会在首帧绘制处崩溃或不出帧 | 同机《水浒传》表现为 3–4 秒后空指针崩溃 | 若游戏有回退分支，可能表现为黑屏 / 窗口异常而非崩溃 |
-| H4 | AVI 播放走 MCI，不依赖 DirectDraw 表面 | 导入表仅 `mciSendCommandA`，无 VfW/DS 视频接口 | 若 AVI 内部切独占模式，需在中间层接管窗口尺寸 / 模式切换 |
-| H5 | 音效 `DSOUND.dll` ordinal 1 失败会阻断启动 | 未知 | 需在探针中记录 `DirectSoundCreate` 返回值与游戏容错行为 |
+| 验收项 | 状态 | 证据 |
+|---|---|---|
+| DirectDraw 探针输出 8bpp / `SetDisplayMode` 结果 | ✅ | [`P1-兼容性实测.md`](P1-兼容性实测.md) §1、`doc\shim\evidence\P1-probe-stdout.txt` |
+| 定位原版启动第一处失败调用 | ✅ | **`IDirectDraw4::SetDisplayMode(宽,高,16bpp)` @ VA `0x43C4D4`**；运行时 `SetDisplayMode fail` 对话框互证 |
+| 记录失败后的行为（崩溃？回退？） | ✅ | 弹窗等待确认 → 1.08s 内退出码 0；无崩溃、无文件变化、无注册表写入 |
+| 记录对 P2 的硬要求 | ✅ | 本文件 §4（16bpp，不是 8bpp） |
 
-## 3. P1：兼容性实测方案（需运行授权；未授权前不执行）
+## 4. P2：中间层方案（原型进行中）
 
-### 3.1 DirectDraw 能力探针（不运行游戏，风险最低）
+> **原型现状（2026-11-28）**：[`P2-中间层原型.md`](P2-中间层原型.md)。`shim\proxy\ddraw-proxy.c` 的假 `IDirectDraw4` 已让原版通过图形初始化、播放 90 s 片头 AVI、进入渲染循环（18,970 次 `BltFast` / 4,440 帧上屏）；203 s 自动退出待查。**根因定案**见报告 v1.5 §12.9。
 
-新建 `shim\probe\probe.c`，仿同机 `ShuiHu-Win11-Layer\shim\probe\probe.c`：
-
-1. `DirectDrawCreate` → 记录返回值；
-2. `QueryInterface` 依次尝试 `IDirectDraw` / `IDirectDraw2` / `IDirectDraw4`（确定游戏该用哪版 vtable）；
-3. `SetDisplayMode(640,480,8)` → 记录 HRESULT；再试 16 / 32bpp 作对照；
-4. `CreateSurface(PRIMARY)` → 记录 `ddpfPixelFormat` 与 `Lock` 返回的 `lPitch`；
-5. 输出一张能力表（JSON / 控制台），作为 H1/H2 的判定证据。
-
-**验收**：探针输出中能明确回答「Win11 上 8bpp 是否可用、主表面真实 pitch、像素格式」。
-
-### 3.2 原版启动跟踪（需用户确认可运行游戏）
-
-- 在中间层 DLL 的 `DllMain` 里按 exe 白名单记录：`DirectDrawCreate` / `SetDisplayMode` / `CreateSurface` / `SetEntries` / `mciSendCommandA` 的参数与返回值；
-- 目标是定位**第一个失败调用 + 返回码**，而不是先猜。
-- **验收**：日志给出失败调用链；原游戏目录 SHA-256 零变化（只读运行）。
-
-## 4. P2：中间层方案（参考同机已验证实现）
-
-> 以下细节多数来自 `ShuiHu-Win11-Layer\shim\shim.c` 的**实测经验**；对《世纪战略》是否逐条适用属 `[推断]`，以 P1 探针结果为准。
+> 参考同机已发布的 `..\..\..\..\ShuiHu\ShuiHu-Win11-Layer\shim\shim.c` 的 **COM 层注入/窗口子类化/输入转发**框架；但**表面格式与位深必须按本作改写为 16bpp**。
 
 ### 4.1 注入方式
 
 - `HKCU\Software\Classes\**Wow6432Node**\CLSID\{D7B70EE0-4340-11CF-B063-0020AFC2CD35}\InprocServer32` → `bin\TgsDDraw.dll`（`ThreadingModel=Both`）；
-- **只写 32 位注册表视图**（32 位游戏读 `Wow6432Node`；写 64 位视图会让 64 位 DirectDraw 消费者加载 32 位 DLL 失败）；
-- DLL 按 exe 白名单生效，其它进程转发 `system32\ddraw.dll`；
-- 启动脚本临时注册、退出后清理（避免常驻注册表）。
+- **只写 32 位注册表视图**；DLL 按 exe 白名单（`Tgs.exe`）生效，其它进程转发 `system32\ddraw.dll`；
+- 启动脚本临时注册、退出后清理（`tools\start-game.ps1`）。
 
-### 4.2 实现要点（沿用同机验证过的做法）
+### 4.2 必须实现的行为（依据 P1）
 
-- `SetDisplayMode` 一律返回 `DD_OK`；`CreateSurface(PRIMARY)` 返回自管的 8bpp 缓冲；
-- `Lock` 返回 8bpp 缓冲；**`lPitch` 很可能必须等于宽度**（同机游戏内部用宽度当 stride —— 本作需实测确认）；
-- `Unlock` 时用 256 项调色板 LUT 转 32bpp，`SetDIBitsToDevice` 上屏；
-- 窗口子类化处理 `WM_PAINT` / `WM_PRINTCLIENT`，`WM_CLOSE` → `PostThreadMessage(WM_QUIT)`；
-- 整数倍缩放（建议 2× = 1280×960 逻辑画布，与同机先例一致）+ DPI aware + `WM_WINDOWPOSCHANGING` 钉死窗口尺寸；
-- 输入：先按消息 / 键盘状态把事件转成游戏自己的输入事件（本作输入链路 `[未知]`，需 P1 日志确认）；
-- 音频：`DSOUND` 默认转系统实现，失败时不被本层拦截；MCI AVI 只做窗口尺寸让位。
+| # | 需求 | 说明 |
+|---|---|---|
+| 1 | `DirectDrawCreate` + `IID_IDirectDraw4` | 游戏直接 `QueryInterface(IDirectDraw4)`（GUID @0x44A920） |
+| 2 | `SetCooperativeLevel` 假成功 | `EXCLUSIVE｜FULLSCREEN(0x11)` 与 `NORMAL(8)` 都返回 `DD_OK`；记录游戏窗口句柄 |
+| 3 | `SetDisplayMode` 假成功 | 返回 `DD_OK` 并记录请求的 `宽×高×16bpp`（不要真切换桌面模式） |
+| 4 | 主表面 = **16bpp RGB565** | `CreateSurface(PRIMARY)` 返回自管 16bpp 内存面；`Lock` 给出正确 pitch；`Unlock` 时 565→32bpp 呈现 |
+| 5 | 离屏表面 | 支持 `DDSCAPS_OFFSCREENPLAIN｜DDSCAPS_SYSTEMMEMORY`（16bpp）的 `Lock/Unlock` |
+| 6 | 次要调用 | `CreateClipper`/`SetHWnd`/`SetClipper`/`GetCaps`/`RestoreDisplayMode` 等返回成功或合理默认 |
+| 7 | 呈现 | 游戏窗口子类化（`WM_PAINT`/`WM_PRINTCLIENT`），整数倍缩放 + DPI 处理（具体缩放策略待 P2 实测） |
+| 8 | AVI/音频 | 先不拦截；`mciSendCommandA` / `DirectSoundCreate` 行为待观察（U4/U5） |
 
-### 4.3 交付物（P2）
+### 4.3 P2 第一步：日志 shim（先观测，后实现）
 
-| 文件 | 说明 |
-|---|---|
-| `shim\shim.c` | 中间层源码（暂定名；最终 DLL 名 `bin\TgsDDraw.dll`） |
-| `shim\probe\probe.c` | P1 的 DirectDraw 能力探针 |
-| `build\build-shim.bat` / `build\build-probe.bat` | MinGW-w64 **i686** gcc 构建（32 位 DLL） |
-| `bin\tgs-shim.ini` | 白名单 / 缩放 / 音频 / 日志开关 |
-| `tools\start-game.ps1` | 临时注册 → 启动游戏 → 退出清理 |
+在实现假表面之前，先做一个**只记录不改变行为**的 ddraw 代理（白名单注入），记录：
+
+- `DirectDrawCreate` / `QueryInterface` 的 IID；
+- `SetCooperativeLevel` / `SetDisplayMode` 参数与返回值；
+- `CreateSurface` 的 `DDSURFACEDESC`（caps/宽高/像素格式）、`Lock` 的 `lPitch`/像素格式、`Unlock` 时机；
+- 窗口分支下 `DirectDraw Init FAILED` 的**具体失败调用**（U16）。
+
+**验收**：日志能完整解释原版初始化链每一个 DirectDraw 调用的参数与结果，作为实现假表面的规格。
 
 ### 4.4 P2 验收标准
 
-1. 原版可完成：启动 → 片头（FLC/AVI，若存在）→ 主菜单 → 读档 → 进入关卡；
-2. 连续运行 5 分钟无崩溃、画面 8bpp 颜色正确、鼠标可用；
+1. 原版启动 → 片头（若存在）→ 主菜单 → 读档进关卡，连续 5 分钟不崩；
+2. 画面 16bpp 颜色正确（565 解码正确），鼠标可用；
 3. 原版游戏目录运行前后 SHA-256 **零变化**；
 4. 注册表写入可被 `uninstall` 完整回滚（回读校验）；
-5. 探针与游戏日志能解释「为什么需要中间层」（留下证据）。
+5. 探针与日志能解释「为什么需要中间层」（保留证据）。
 
-## 5. 未知项清单（P1/P2 前必须回答）
+### 4.5 交付物
 
-| ID | 未知 | 回答方式 |
+| 文件 | 说明 |
+|---|---|
+| `shim\shim.c` | 中间层源码（暂定名；输出 `bin\TgsDDraw.dll`） |
+| `shim\probe\probe.c` | ✅ 已完成（P1） |
+| `build\build-shim.bat` / `build\build-probe.bat` | 构建脚本（probe 已可用） |
+| `bin\tgs-shim.ini` | 白名单 / 缩放 / 音频 / 日志开关 |
+| `tools\start-game.ps1` | 临时注册 → 启动游戏 → 退出清理 |
+
+## 5. 未知项清单
+
+| ID | 未知 | 状态 |
 |---|---|---|
-| S-U1 | 游戏实际请求的分辨率与位深 | 3.1 探针 / 3.2 日志 |
-| S-U2 | 使用的 DirectDraw 接口版本（`IDirectDraw` / `2` / `4`） | `QueryInterface` 探针 |
-| S-U3 | 输入链路（窗口消息 / `GetKeyboardState` 轮询 / 其它） | 静态交叉引用 + 运行日志 |
-| S-U4 | AVI 播放是否切换独占显示模式 / 改写窗口 | MCI 调用日志 + 观察 |
-| S-U5 | `DirectSoundCreate` 失败是否阻断启动 | 探针 + 日志 |
-| S-U6 | 游戏对 `SetDisplayMode` 失败的处理路径（回退 / 崩溃） | 原版启动跟踪 |
+| S-U1 | 游戏实际请求的分辨率与位深 | ✅ **已答**：`GetSystemMetrics` 宽高 × **16bpp**，独占全屏（VA 0x43C4D4） |
+| S-U2 | 使用的 DirectDraw 接口版本 | ✅ **已答**：`IID_IDirectDraw4`（GUID @0x44A920） |
+| S-U3 | 输入链路（窗口消息 / 键盘状态轮询） | ⬜ 未到；导入表无 DirectInput，`[推断]`为消息+键盘状态轮询 |
+| S-U4 | AVI 播放是否切独占模式 | ⬜ 未到；另两处 `DirectDrawCreate`（0x43D432/0x43DA09）疑似相关 |
+| S-U5 | `DirectSoundCreate` 失败是否阻断启动 | ⬜ 未到 |
+| S-U6 | 游戏对 `SetDisplayMode` 失败的处理 | ✅ **已答**：弹 `SetDisplayMode fail`，点确定后退出码 0，无崩溃/无落盘 |
+| S-U7 | 窗口分支下 `DirectDraw Init FAILED` 的具体调用 | ⬜ 未解（U16，P2 日志 shim 第一目标） |
+| S-U8 | 窗口模式开关 `DAT_00601418` 的来源 | ⬜ 未解（U15） |
+| S-U9 | 物理机（非 VMware）上 `SetDisplayMode` 行为 | ⬜ 未验证；本机全部失败是实测事实 |
 
 ## 6. 不做
 
-- 不 patch / 修改 `Tgs.exe` 本体；
-- 不重写游戏引擎，不做「源码级重实现」；
+- 不 patch / 修改原版 `Tgs.exe`（P1 的窗口补丁只在 `out\p1\` 的只读副本上做实验）；
+- 不重写游戏引擎、不做源码级重实现；
 - 不做 Win9x 兼容链；
 - 不在仓库内分发游戏本体、视频、音乐。

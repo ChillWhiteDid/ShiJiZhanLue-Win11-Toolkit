@@ -1,0 +1,56 @@
+﻿[22:26:27.627] game dir : C:\Users\songw\Documents\Repository\REA\世纪战略\ShiJiZhanLue-Win11-Toolkit\out\game
+[22:26:27.647] exe      : C:\Users\songw\Documents\Repository\REA\世纪战略\ShiJiZhanLue-Win11-Toolkit\out\p1\Tgs-windowed-test.exe
+[22:26:27.654] screen   : 3838x1920
+[22:26:31.180] started pid=9444 at 22:26:27.658
+[22:26:31.820] window: hwnd=0x00130592 vis=True enabled=True class='#32770' rect=1814,868,2032,1059 title='Tgs'
+[22:26:31.829] window:   child class='Button' text='确定'
+[22:26:31.834] window:   child class='Static' text='DirectDraw Init FAILED'
+[22:26:31.840] window: hwnd=0x0016056C vis=True enabled=False class='Tgs' rect=0,0,3838,1920 title='Tgs'
+[22:26:31.854] window:   child class='MapWindowClass' text=''
+[22:26:31.861] window: hwnd=0x00300036 vis=False enabled=False class='MSCTFIME UI' rect=0,0,0,0 title='MSCTFIME UI'
+[22:26:31.898] window: hwnd=0x001A0552 vis=False enabled=False class='IME' rect=0,0,0,0 title='Default IME'
+[22:26:31.933] tick 4.2s alive pid=9444 cpu=0.34s ws=62MB windows=7
+[22:26:32.530] tick 4.9s alive pid=9444 cpu=0.34s ws=62MB windows=7
+[22:26:33.123] tick 5.5s alive pid=9444 cpu=0.34s ws=62MB windows=7
+[22:26:33.731] tick 6.1s alive pid=9444 cpu=0.34s ws=62MB windows=7
+[22:26:34.339] tick 6.7s alive pid=9444 cpu=0.34s ws=62MB windows=7
+[22:26:34.933] tick 7.3s alive pid=9444 cpu=0.34s ws=62MB windows=7
+[22:26:35.526] tick 7.9s alive pid=9444 cpu=0.34s ws=62MB windows=7
+[22:26:36.077] tick 8.4s alive pid=9444 cpu=0.34s ws=62MB windows=7
+[22:26:36.669] tick 9.0s alive pid=9444 cpu=0.34s ws=62MB windows=7
+[22:26:37.230] tick 9.6s alive pid=9444 cpu=0.34s ws=62MB windows=7
+[22:26:37.801] tick 10.1s alive pid=9444 cpu=0.34s ws=62MB windows=7
+[22:26:38.362] tick 10.7s alive pid=9444 cpu=0.34s ws=62MB windows=7
+[22:26:38.926] tick 11.3s alive pid=9444 cpu=0.34s ws=62MB windows=7
+[22:26:39.476] tick 11.8s alive pid=9444 cpu=0.34s ws=62MB windows=7
+[22:26:40.034] tick 12.4s alive pid=9444 cpu=0.34s ws=62MB windows=7
+[22:26:40.576] tick 12.9s alive pid=9444 cpu=0.34s ws=62MB windows=7
+[22:26:41.136] tick 13.5s alive pid=9444 cpu=0.34s ws=62MB windows=7
+[22:26:41.733] tick 14.1s alive pid=9444 cpu=0.34s ws=62MB windows=7
+[22:26:42.282] tick 14.6s alive pid=9444 cpu=0.34s ws=62MB windows=7
+[22:26:42.841] tick 15.2s alive pid=9444 cpu=0.34s ws=62MB windows=7
+[22:26:43.419] tick 15.8s alive pid=9444 cpu=0.34s ws=62MB windows=7
+[22:26:43.984] tick 16.3s alive pid=9444 cpu=0.34s ws=62MB windows=7
+[22:26:44.574] tick 16.9s alive pid=9444 cpu=0.34s ws=62MB windows=7
+[22:26:45.132] tick 17.5s alive pid=9444 cpu=0.34s ws=62MB windows=7
+[22:26:45.698] tick 18.0s alive pid=9444 cpu=0.34s ws=62MB windows=7
+[22:26:46.267] tick 18.6s alive pid=9444 cpu=0.34s ws=62MB windows=7
+[22:26:46.828] tick 19.2s alive pid=9444 cpu=0.34s ws=62MB windows=7
+[22:26:47.377] tick 19.7s alive pid=9444 cpu=0.34s ws=62MB windows=7
+[22:26:47.944] tick 20.3s alive pid=9444 cpu=0.34s ws=62MB windows=7
+[22:26:48.526] tick 20.9s alive pid=9444 cpu=0.34s ws=62MB windows=7
+[22:26:49.084] tick 21.4s alive pid=9444 cpu=0.34s ws=62MB windows=7
+[22:26:49.668] tick 22.0s alive pid=9444 cpu=0.34s ws=62MB windows=7
+[22:26:50.245] tick 22.6s alive pid=9444 cpu=0.34s ws=62MB windows=7
+[22:26:50.804] tick 23.1s alive pid=9444 cpu=0.34s ws=62MB windows=7
+[22:26:51.372] tick 23.7s alive pid=9444 cpu=0.34s ws=62MB windows=7
+[22:26:51.930] tick 24.3s alive pid=9444 cpu=0.34s ws=62MB windows=7
+[22:26:52.489] tick 24.8s alive pid=9444 cpu=0.34s ws=62MB windows=7
+[22:26:53.046] tick 25.4s alive pid=9444 cpu=0.34s ws=62MB windows=7
+[22:26:53.595] tick 25.9s alive pid=9444 cpu=0.34s ws=62MB windows=7
+[22:26:54.145] tick 26.5s alive pid=9444 cpu=0.34s ws=62MB windows=7
+[22:26:54.148] killing process
+[22:26:54.668] screen after : 3838x1920
+[22:26:54.754] event: (no Application Error/1000/1001/1026 events)
+[22:26:54.777] game files unchanged
+[22:26:54.787] evidence dir: C:\Users\songw\Documents\Repository\REA\世纪战略\ShiJiZhanLue-Win11-Toolkit\out\p1\run-20261128-222627

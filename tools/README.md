@@ -3,6 +3,8 @@
 | 文件 | 用途 | 状态 |
 |---|---|---|
 | `mfm-tool.ps1` | `data1.mfm` 容器：`list` / `verify` / `extract` / `replace` | ✅ 可用（迁自 `世纪战略-Re`，2026-11-28） |
+| `observe-game.ps1` | 运行原版并记录窗口/对话框/退出码/事件日志/文件变化；`-AutoOk` 自动点错误框，`-Screenshot` 用 PrintWindow | ✅ 可用（P1，2026-11-28） |
+| `make-windowed-test.ps1` | 生成「强制窗口模式」只读测试副本（P1 补丁实验） | ✅ 可用（P1，2026-11-28） |
 
 ## 1. `mfm-tool.ps1` 用法
 
@@ -29,7 +31,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\mfm-tool.ps1 -Action r
 
 ## 2. 迁移后实测（2026-11-28）
 
-对原版 `世纪战略\世纪战略\data1.mfm`（56,337,307 B，SHA-256 `B12BF46C…E71AAD`）：
+对原版 `out\game\data1.mfm`（56,337,307 B，SHA-256 `B12BF46C…E71AAD`；游戏目录已移入仓库 `out\game\`）：
 
 | 命令 | 结果 |
 |---|---|
@@ -40,14 +42,33 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\mfm-tool.ps1 -Action r
 > 迁移时对脚本的唯一改动：头部注释里的报告引用路径改为新位置（`doc\reverse\core\世纪战略-分析报告.md §11 附录 A`）。脚本本体逻辑一字未改，BOM 保留、`Parser::ParseFile` 语法校验 0 错误。当前哈希 `C7591966…E793C`。
 > 原始脚本（改前）SHA-256 `C20A735A…50671`，大小 6,208 B；现 6,257 B。
 
-## 3. 约定
+## 3. P1 工具（2026-11-28）
+
+```powershell
+# 探针构建（产物 shim\probe\probe.exe，不入库）
+build\build-probe.bat
+
+# 原版运行观察：记录窗口/对话框文本、退出码、事件日志、游戏文件变化
+#   -AutoOk      自动点掉错误对话框（否则脚本 20s 后 kill）
+#   -Screenshot  用 PrintWindow 截图（本机有挂起风险，默认关闭）
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\observe-game.ps1 -Seconds 20 -AutoOk
+
+# 生成窗口模式补丁副本（只读；原版 Tgs.exe 不动）
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\make-windowed-test.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\observe-game.ps1 -Seconds 15 -Exe (Join-Path $PWD 'out\p1\Tgs-windowed-test.exe')
+```
+
+实测结论与证据见 [`../doc/shim/P1-兼容性实测.md`](../doc/shim/P1-兼容性实测.md)。
+注意：本机 `CopyFromScreen` 截图会挂起（ShuiHu 经验同样如此），证据默认用窗口文本 + 退出码。
+
+## 4. 约定
 
 1. **`.ps1` 必须是 UTF-8 带 BOM + LF**：PowerShell 5.1 读无 BOM 文件按 ANSI（GBK）处理，中文注释会直接引发语法错误。用编辑工具修改后**必须重新补 BOM**。
 2. **本机执行策略禁止直接运行 `.ps1`**：一律 `powershell -NoProfile -ExecutionPolicy Bypass -File <脚本>`。
 3. **`.bat` 必须纯 ASCII**（cmd 按 GBK 读行，GBK 尾字节可能是 `|` 或 `^`，`chcp` 救不了）。
 4. 只读优先：解析 / 导出类操作不写源文件；`replace` 一律输出到新文件。
 
-## 4. 计划中的工具
+## 5. 计划中的工具
 
 | 工具 | 用途 | 依赖 |
 |---|---|---|

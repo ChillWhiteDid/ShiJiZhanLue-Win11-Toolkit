@@ -3,23 +3,26 @@
 《世纪战略》（1999 年 2D 回合制战略游戏，主程序 `Tgs.exe`）的 **Win11 运行中间层**与**数据 / 存档工具**仓库。
 目标：让原版游戏在 Windows 11 上直接跑起来（**不改 EXE、不重写引擎**），并逐步提供 `data1.mfm` / `.mis` / `.ren` / `.Tgs` 等数据的读取与修改工具。
 
-> **当前状态（2026-11-28）：P0 仓库骨架 + 逆向资料迁移完成。**
+> **当前状态（2026-11-28）：P0 资料迁移完成；P1 Win11 兼容性实测完成；P2 中间层原型进行中；Win11 不能运行的原因已定案（报告 v1.5 §12.9）。**
 >
-> - ✅ 已完成：静态逆向分析（[`doc/reverse/core/世纪战略-分析报告.md`](doc/reverse/core/世纪战略-分析报告.md)，v1.3）；`data1.mfm` 容器工具 [`tools/mfm-tool.ps1`](tools/mfm-tool.ps1)（list / verify / extract / replace，本仓库已实测往返一致）。
-> - ⬜ **未实现**：Win11 中间层、`.mis` / `.ren` / `.Tgs` 解析、数据 / 存档修改器。
-> - 路线见 [§5](#5-路线图)，Win11 侧现状与验证方案见 [`doc/shim/Win11运行现状与路线.md`](doc/shim/Win11运行现状与路线.md)。
+> - ✅ **P0**：静态逆向分析（[`doc/reverse/core/世纪战略-分析报告.md`](doc/reverse/core/世纪战略-分析报告.md)，v1.5）；`data1.mfm` 容器工具 [`tools/mfm-tool.ps1`](tools/mfm-tool.ps1)（list / verify / extract / replace，本仓库已实测往返一致）。
+> - ✅ **P1**：见 [`doc/shim/P1-兼容性实测.md`](doc/shim/P1-兼容性实测.md)。结论：Win11 本机 `SetDisplayMode` 对 **8/16/24/32bpp 全部**返回 `DDERR_UNSUPPORTED`；原版请求 **16bpp 独占全屏**，失败后弹 `SetDisplayMode fail` 并**干净退出（退出码 0）**；**窗口模式补丁不足以绕过，中间层必需**。
+> - 🔶 **P2 原型**：见 [`doc/shim/P2-中间层原型.md`](doc/shim/P2-中间层原型.md)。app-local `ddraw.dll` 假 `IDirectDraw4` 已让原版通过图形初始化、播放 90 s 片头 AVI、进入渲染循环（18,970 次 `BltFast` / 4,440 帧上屏）；203 s 自动退出待查。
+> - ⬜ **未实现**：`.mis` / `.ren` / `.Tgs` 解析（P3）、数据 / 存档修改器（P4）。
+> - 路线见 [§5](#5-路线图)；Win11 侧现状与根因见 [`doc/shim/Win11运行现状与路线.md`](doc/shim/Win11运行现状与路线.md)。
 
 ---
 
 ## 1. 已有分析结论（摘要）
 
-完整内容与证据等级见 [`doc/reverse/core/世纪战略-分析报告.md`](doc/reverse/core/世纪战略-分析报告.md)（v1.3）。三条对后续工作最关键的事实：
+完整内容与证据等级见 [`doc/reverse/core/世纪战略-分析报告.md`](doc/reverse/core/世纪战略-分析报告.md)（v1.5）。四条对后续工作最关键的事实：
 
 | # | 结论 | 证据等级 |
 |---|---|---|
 | 1 | `Tgs.exe` 是 **1999-05-08 构建**的 PE32 / i386 程序，MSVC + **静态 CRT**、**未加壳**（熵 6.24）、无 .NET / 无网络 / 纯 2D。SHA-256 `79A76037…B309F`，368,640 B。 | [观察] 报告 §2 |
 | 2 | 资源高度外置：`data1.mfm` 是**未压缩的自定义容器**（658 个成员：580 个 `.pa1`、76 个 `.pak`、2 个 `.bmp`）；`.pak` = 24 字节头 + **RLE 压缩的 BMP**，解压 / 重压 / 回写往返已验证。 | [观察] 报告 §11 |
 | 3 | 真正的瓶颈是**工程量而非工具**：约 900–1,500 个无符号函数；按模块重写或数据层修改才是高性价比路径。 | [推断] 报告 §5 |
+| 4 | **Win11 不能运行的原因已定案**：`IDirectDraw::SetDisplayMode` 任意模式均 `DDERR_UNSUPPORTED`；原版请求 **16bpp** 独占全屏，失败后弹 `SetDisplayMode fail` → 退出码 0；窗口模式补丁不足，必须进程内 DirectDraw 中间层（P2 假 ddraw 已过图形初始化+片头 AVI 作为反证）。 | [观察] 报告 §12.9、[`doc/shim/P1-兼容性实测.md`](doc/shim/P1-兼容性实测.md)、[`doc/shim/P2-中间层原型.md`](doc/shim/P2-中间层原型.md) |
 
 `data1.mfm` 容器关键不变量（`tools/mfm-tool.ps1 -Action verify` 会校验）：
 
@@ -33,13 +36,14 @@ sum(所有成员长度)    == 文件大小 − dataStart（56,321,686 = 56,337,3
 
 | 目录 | 内容 | 状态 |
 |---|---|---|
-| [`doc/reverse/`](doc/reverse/README.md) | 迁入的逆向资料：分析报告（唯一权威）、证据样本（`data1.mfm` 成员清单 CSV、`Cursor.bmp`）、迁移校验记录 | ✅ 已迁入 |
-| [`tools/`](tools/README.md) | `mfm-tool.ps1`：`data1.mfm` 容器的 list / verify / extract / replace | ✅ 可用 |
-| [`doc/shim/`](doc/shim/Win11运行现状与路线.md) | Win11 运行现状、风险假设、探针与中间层方案 | 📝 规划 |
+| [`doc/reverse/`](doc/reverse/README.md) | 逆向资料：分析报告（唯一权威，v1.5）、证据样本、迁移校验记录、专题（图形初始化链） | ✅ 已迁入 |
+| [`tools/`](tools/README.md) | `mfm-tool.ps1`（容器工具）；`observe-game.ps1`（运行观察）；`make-windowed-test.ps1`（P1 补丁副本） | ✅ 可用 |
+| [`doc/shim/`](doc/shim/Win11运行现状与路线.md) | P1 兼容性实测（含证据）；P2 中间层原型（假 DirectDraw 已过片头）；Win11 不能运行原因定案（报告 §12.9） | ✅ P1 / 🔶 P2 |
 | [`doc/editor/`](doc/editor/数据与存档修改器规划.md) | 数据 / 存档修改器的可行性排序与分阶段计划 | 📝 规划 |
-| `shim/` `editor/` `build/` `bin/` | 中间层源码、编辑器工程、构建脚本、运行时产物的**预留位置**（均只有 README，代码尚未实现） | ⬜ 预留 |
+| `shim/` `build/` | DirectDraw 探针（✅ P1）/ 假 DirectDraw 代理原型（✅ P2，`shim\proxy\ddraw-proxy.c`）；`build-probe.bat` ✅ / `build-proxy.bat` ✅ / 正式中间层构建 ⬜ | 部分实现 |
+| `editor/` `bin/` | 编辑器工程、运行时产物（预留） | ⬜ 预留 |
 | [`dist/`](dist/README.md) | 便携包与发布（预留） | ⬜ 预留 |
-| `out/` | 本地运行目录：游戏副本、派生容器、临时文件（绝大部分不入库，见 [`out/README.md`](out/README.md)） | 本地 |
+| `out/` | 本地运行目录：游戏副本、派生容器、P1 证据、临时文件（绝大部分不入库，见 [`out/README.md`](out/README.md)） | 本地 |
 
 ## 3. 仓库不含什么
 
@@ -71,13 +75,28 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\mfm-tool.ps1 -Action r
 > ⚠️ 本机执行策略禁止直接双击 / 直接运行 `.ps1`，必须按上面 `powershell -NoProfile -ExecutionPolicy Bypass -File ...` 调用。
 > 工具脚本是 **UTF-8 带 BOM**（PowerShell 5.1 无 BOM 会按 ANSI 读，中文注释直接引发语法错误）；修改后必须保留 BOM。
 
+### 4.1 P1 复现（不修改原版游戏）
+
+```powershell
+# 1) DirectDraw 能力探针（不运行游戏）
+build\build-probe.bat
+shim\probe\probe.exe > out\p1\probe.stdout.txt 2>&1
+
+# 2) 原版启动观察：显示窗口/对话框/退出码；-AutoOk 自动点掉错误对话框
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\observe-game.ps1 -Seconds 20 -AutoOk
+
+# 3) 窗口模式补丁实验（只读副本，原版不动）
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\make-windowed-test.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\observe-game.ps1 -Seconds 15 -Exe (Join-Path $PWD 'out\p1\Tgs-windowed-test.exe')
+```
+
 ## 5. 路线图
 
 | 阶段 | 目标 | 验收标准 | 状态 |
 |---|---|---|---|
 | **P0** | 仓库骨架 + 逆向资料迁移 | 资料哈希与源目录一致、`mfm-tool` 往返可复现 | ✅ 2026-11-28 |
-| **P1** | Win11 兼容性实测 | DirectDraw 能力探针输出 8bpp / SetDisplayMode 结果；定位原版启动的第一处失败调用 | ⬜ 未开始（需运行授权） |
-| **P2** | Win11 中间层（DirectDraw 替身） | 原版启动 → 片头 → 主菜单 → 读档进关卡连续 5 分钟不崩；原游戏目录 SHA-256 零变化；注册表可回滚 | ⬜ 未开始 |
+| **P1** | Win11 兼容性实测 | DirectDraw 能力探针输出；定位原版启动的第一处失败调用 | ✅ 2026-11-28：`SetDisplayMode` 全模式 `DDERR_UNSUPPORTED`；第一处失败 = 独占全屏 `SetDisplayMode(桌面宽高, 16bpp)`；见 [`P1-兼容性实测.md`](doc/shim/P1-兼容性实测.md) |
+| **P2** | Win11 中间层（DirectDraw 替身，**16bpp**） | 原版启动 → 片头 → 主菜单 → 读档进关卡连续 5 分钟不崩；原游戏目录 SHA-256 零变化；注册表可回滚 | 🔶 原型进行中：假 `IDirectDraw4` 已过图形初始化 + 90 s 片头 AVI、进入渲染循环；203 s 自动退出待查（[`P2-中间层原型.md`](doc/shim/P2-中间层原型.md)） |
 | **P3** | 数据格式与工具 | `.pa1`(PAKB) / `.ren` / `.mis` / `.Tgs` 各有字段表 + 解析脚本 + 无损往返 | ⬜ 未开始 |
 | **P4** | 数据 / 存档修改器 | 读改写出原版可接受的文件（存档需先确认校验和结论）；写盘全流程可回滚 | ⬜ 未开始 |
 
@@ -92,30 +111,30 @@ ShiJiZhanLue-Win11-Toolkit\
 ├─ doc\
 │  ├─ reverse\                  逆向资料（迁自 世纪战略-Re；见其 README）
 │  │  ├─ README.md              迁移清单 / SHA-256 / 校验记录
-│  │  ├─ core\                  唯一权威分析报告（v1.3）
-│  │  ├─ topics\                后续专题报告（当前为空）
+│  │  ├─ core\                  唯一权威分析报告（v1.5，含附录 B Win11 实测、§12.9 根因定案）
+│  │  ├─ topics\                专题报告（图形初始化链）
 │  │  └─ evidence\              data1.mfm 成员清单 CSV + Cursor.bmp 样本
-│  ├─ shim\                     Win11 运行现状与中间层路线（规划）
+│  ├─ shim\                     P1 兼容性实测（+ evidence\）、P2 中间层原型、中间层路线
 │  └─ editor\                   数据 / 存档修改器规划
-├─ tools\                       脚本工具（mfm-tool.ps1 + README）
-├─ shim\                        中间层源码（预留，P2）
+├─ tools\                       mfm-tool / observe-game / make-windowed-test
+├─ shim\                        中间层（probe\probe.c ✅ P1；proxy\ddraw-proxy.c ✅ P2 原型）
 ├─ editor\                      编辑器工程（预留，P4）
-├─ build\                       构建脚本（预留）
+├─ build\                       构建脚本（build-probe.bat ✅；其余预留）
 ├─ bin\                         运行时产物 / 配置（预留）
 ├─ dist\                        便携包与发布（预留）
-└─ out\                         本地运行目录（游戏副本 / 派生容器 / 临时文件，大部分不入库）
+└─ out\                         本地运行目录（游戏副本 / 派生容器 / P1 证据 / 临时文件）
 ```
 
 与参考仓库 `..\..\ShuiHu\ShuiHu-Win11-Layer\` 的结构对应：
 
 | 参考仓库 | 本仓库 | 状态 |
 |---|---|---|
-| `shim\`（中间层 C 源码） | `shim\` | ⬜ 预留（P2） |
+| `shim\`（中间层 C 源码） | `shim\` | 🔶 `probe\probe.c`（P1）+ `proxy\ddraw-proxy.c`（P2 原型）已实现；正式中间层待整合 |
 | `editor\`（net48 + WPF 编辑器） | `editor\` | ⬜ 预留（P4） |
-| `doc\shim\` / `doc\editor\` | 同 | 📝 已有路线 / 规划文档 |
-| `doc\reverse\{core,topics,evidence}\` | 同 | ✅ 已迁入（报告 + 2 个证据样本） |
-| `tools\` | `tools\` | ✅ `mfm-tool.ps1` 可用；其余待建 |
-| `build\` `bin\` `dist\` `out\` | 同 | ⬜ 预留 / 本地 |
+| `doc\shim\` / `doc\editor\` | 同 | ✅ P1/P2 实测与原型；编辑器规划 |
+| `doc\reverse\{core,topics,evidence}\` | 同 | ✅ 报告 v1.5 + 专题 1 份 + 迁移证据 2 个 |
+| `tools\` | `tools\` | ✅ `mfm-tool` / `observe-game` / `make-windowed-test` 可用 |
+| `build\` `bin\` `dist\` `out\` | 同 | 🔶 `build-probe.bat` / `build-proxy.bat` 可用；其余预留 / 本地 |
 | `README.md` `.gitignore` `.gitattributes` `LICENSE` | 同 | ✅ |
 
 ## 7. 参考文献（同机先例）
