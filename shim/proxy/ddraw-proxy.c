@@ -15,6 +15,7 @@
  * 测试：复制 bin\ddraw.dll 到 out\game\ddraw.dll 运行原版，读 out\game\ddraw-proxy.log
  */
 
+#define _WIN32_WINNT 0x0601
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <unknwn.h>
@@ -49,6 +50,7 @@ static void pp(const char *fmt, ...)
 {
     va_list ap;
     if (!g_log) return;
+    fprintf(g_log, "[%llu] ", (unsigned long long)GetTickCount64());
     va_start(ap, fmt);
     vfprintf(g_log, fmt, ap);
     va_end(ap);
@@ -71,6 +73,159 @@ static const GUID G_IDirectDrawPalette  = { 0x6C14DB84,0xA733,0x11CE,{0xA5,0x21,
 static int guid_eq(const GUID *a, const GUID *b)
 {
     return a && b && memcmp(a, b, sizeof(GUID)) == 0;
+}
+
+/* ---------------- 分辨率/放大（GetSystemMetrics/GetCursorPos 钩子） ---------------- */
+typedef int (WINAPI *PFN_GetSystemMetrics)(int);
+static PFN_GetSystemMetrics g_real_gsm = NULL;
+static int g_force_screen_w = 0;
+static int g_force_screen_h = 0;
+static int g_gsm_logged = 0;
+
+/* 画面放大：游戏逻辑固定 640x480，代理把窗口放大 N 倍并把鼠标坐标反向换算，
+   这样 UI 布局保持 640x480 设计、显示时按整数倍放大。 */
+typedef BOOL (WINAPI *PFN_GetCursorPos)(LPPOINT);
+static PFN_GetCursorPos g_real_gcp = NULL;
+static int  g_scale = 1;
+static HWND g_game_hwnd = NULL;
+static int  g_border = 0;   /* 是否给游戏窗口加标题栏/边框 */
+static int  g_center = 1;   /* 是否居中显示 */
+static int  g_clip = 1;     /* 是否把系统鼠标限制在游戏客户区内 */
+static int  g_debug_blit = 0; /* 调试：记录每次 Blt/BltFast 的矩形 */
+static int  g_dpi_aware = 0;  /* 实验：让游戏进程 DPI-aware（窗口不走 125% 合成缩放） */
+
+static void apply_dpi_awareness(void)
+{
+    HMODULE u = GetModuleHandleA("user32.dll");
+    typedef BOOL (WINAPI *PFN_SetCtx)(HANDLE);
+    typedef BOOL (WINAPI *PFN_SetAware)(void);
+    PFN_SetCtx setctx;
+    PFN_SetAware setaware;
+    if (!g_dpi_aware || !u) return;
+    setctx = (PFN_SetCtx)GetProcAddress(u, "SetProcessDpiAwarenessContext");
+    if (setctx && setctx((HANDLE)-4)) return;      /* PER_MONITOR_AWARE_V2 */
+    if (setctx && setctx((HANDLE)-3)) return;      /* PER_MONITOR_AWARE */
+    setaware = (PFN_SetAware)GetProcAddress(u, "SetProcessDPIAware");
+    if (setaware) setaware();
+}
+static int  g_mode_w = 0;   /* 最近一次 SetDisplayMode 的逻辑宽高（用于识别视频/标题的低分辨率阶段） */
+static int  g_mode_h = 0;
+
+/* 视频/标题等 GDI 全屏绘制：游戏用 SetDIBitsToDevice 直接画到窗口 DC，
+   在放大后的窗口里会停在左上角；这里按客户区大小整体拉伸。 */
+typedef int (WINAPI *PFN_SetDIBitsToDevice)(HDC, int, int, DWORD, DWORD, int, int, UINT, UINT, const void *, const BITMAPINFO *, UINT);
+typedef int (WINAPI *PFN_StretchDIBits)(HDC, int, int, int, int, int, int, int, int, const void *, const BITMAPINFO *, UINT, DWORD);
+typedef HWND (WINAPI *PFN_GetWindowFromDC)(HDC);
+static PFN_SetDIBitsToDevice g_real_setdibits = NULL;
+static PFN_StretchDIBits g_stretchdibits = NULL;
+static PFN_GetWindowFromDC g_gwdc = NULL;
+static int g_dib_scaled_logged = 0;
+
+static void load_window_opts(void)
+{
+    char buf[16];
+    DWORD n;
+    n = GetEnvironmentVariableA("TGS_BORDER", buf, (DWORD)sizeof(buf));
+    if (n && n < (DWORD)sizeof(buf)) g_border = (buf[0] == '1') ? 1 : 0;
+    n = GetEnvironmentVariableA("TGS_CENTER", buf, (DWORD)sizeof(buf));
+    if (n && n < (DWORD)sizeof(buf)) g_center = (buf[0] == '1') ? 1 : 0;
+    n = GetEnvironmentVariableA("TGS_CLIP", buf, (DWORD)sizeof(buf));
+    if (n && n < (DWORD)sizeof(buf)) g_clip = (buf[0] == '1') ? 1 : 0;
+    n = GetEnvironmentVariableA("TGS_DEBUG_BLIT", buf, (DWORD)sizeof(buf));
+    if (n && n < (DWORD)sizeof(buf)) g_debug_blit = (buf[0] == '1') ? 1 : 0;
+    n = GetEnvironmentVariableA("TGS_DPI_AWARE", buf, (DWORD)sizeof(buf));
+    if (n && n < (DWORD)sizeof(buf)) g_dpi_aware = (buf[0] == '1') ? 1 : 0;
+    if (g_dpi_aware) apply_dpi_awareness();
+}
+
+static void load_scale(void)
+{
+    char buf[32];
+    DWORD n = GetEnvironmentVariableA("TGS_SCALE", buf, (DWORD)sizeof(buf));
+    int v = 0, i = 0;
+    if (!n || n >= (DWORD)sizeof(buf)) return;
+    while (buf[i] >= '0' && buf[i] <= '9') { v = v * 10 + (buf[i] - '0'); i++; }
+    if (v >= 1 && v <= 8) g_scale = v;
+}
+
+static void load_force_screen(void)
+{
+    char buf[64];
+    DWORD n = GetEnvironmentVariableA("TGS_SCREEN", buf, (DWORD)sizeof(buf));
+    int w = 0, h = 0, i = 0;
+    if (!n || n >= (DWORD)sizeof(buf)) return;
+    while (buf[i] >= '0' && buf[i] <= '9') { w = w * 10 + (buf[i] - '0'); i++; }
+    if (buf[i] != 'x' && buf[i] != 'X') return;
+    i++;
+    while (buf[i] >= '0' && buf[i] <= '9') { h = h * 10 + (buf[i] - '0'); i++; }
+    if (w >= 320 && h >= 240 && w <= 4096 && h <= 4096) {
+        g_force_screen_w = w;
+        g_force_screen_h = h;
+    }
+}
+
+/* 让游戏按指定分辨率布局：WinMain 里用 GetSystemMetrics 决定主表面尺寸，
+   在 3070x1536 下 UI 按超大屏幕布置会错位，这里可强制成游戏设计时的分辨率。 */
+static int WINAPI hook_GetSystemMetrics(int index)
+{
+    int v = g_real_gsm ? g_real_gsm(index) : 0;
+    if (g_force_screen_w > 0 && g_force_screen_h > 0) {
+        switch (index) {
+        case 0:  case 16: case 78: case 61:   /* CXSCREEN/CXFULLSCREEN/CXVIRTUALSCREEN */
+            if (!g_gsm_logged) { g_gsm_logged = 1; if (!g_log) log_open(); pp("forced screen %dx%d (GetSystemMetrics idx=%d)", g_force_screen_w, g_force_screen_h, index); }
+            return g_force_screen_w;
+        case 1:  case 17: case 79: case 62:   /* CYSCREEN/CYFULLSCREEN/CYVIRTUALSCREEN */
+            if (!g_gsm_logged) { g_gsm_logged = 1; if (!g_log) log_open(); pp("forced screen %dx%d (GetSystemMetrics idx=%d)", g_force_screen_w, g_force_screen_h, index); }
+            return g_force_screen_h;
+        default: break;
+        }
+    }
+    return v;
+}
+
+static BOOL WINAPI hook_GetCursorPos(LPPOINT pt)
+{
+    BOOL r = g_real_gcp ? g_real_gcp(pt) : FALSE;
+    if (r && pt && g_game_hwnd && g_force_screen_w > 0) {
+        /* 游戏把 GetCursorPos 的屏幕坐标当作 640/1280 画布坐标用；
+           窗口不再位于 (0,0)，必须减去客户区原点并按放大倍数换算，否则游戏光标与实际鼠标错位。 */
+        RECT cr;
+        POINT o;
+        o.x = 0; o.y = 0;
+        if (GetClientRect(g_game_hwnd, &cr) && ClientToScreen(g_game_hwnd, &o)) {
+            int cw = (int)cr.right, ch = (int)cr.bottom;
+            if (cw > 0 && ch > 0) {
+                int nx = (pt->x - o.x) * g_force_screen_w / cw;
+                int ny = (pt->y - o.y) * g_force_screen_h / ch;
+                if (nx < 0) nx = 0;
+                if (ny < 0) ny = 0;
+                if (nx > g_force_screen_w - 1) nx = g_force_screen_w - 1;
+                if (ny > g_force_screen_h - 1) ny = g_force_screen_h - 1;
+                pt->x = nx;
+                pt->y = ny;
+            }
+        }
+    }
+    return r;
+}
+
+/* 把系统鼠标限制在游戏客户区内（窗口化全屏游戏通常这样做），避免鼠标移出窗口点到别的程序 */
+static void clip_game_cursor(void)
+{
+    RECT rc;
+    POINT o;
+    if (!g_game_hwnd || !g_force_screen_w) return;
+    if (!GetClientRect(g_game_hwnd, &rc)) return;
+    o.x = 0; o.y = 0;
+    if (!ClientToScreen(g_game_hwnd, &o)) return;
+    rc.left = o.x; rc.top = o.y;
+    rc.right = o.x + rc.right; rc.bottom = o.y + rc.bottom;
+    ClipCursor(&rc);
+}
+
+static void unclip_game_cursor(void)
+{
+    ClipCursor(NULL);
 }
 
 /* ---------------- 对象结构 ---------------- */
@@ -101,7 +256,13 @@ struct FakeSurf {
     unsigned long frames;
     void  *clipper;
     void  *palette;
-    HWND   dc_hwnd;       /* GetDC 出去的窗口 */
+    HWND   dc_hwnd;       /* GetDC 出去的窗口（后备） */
+    HDC    memdc;         /* DIB-backed DC：真实 surface DC 语义 */
+    HBITMAP membmp;
+    HGDIOBJ oldbm;
+    int    dump_once;
+    DDCOLORKEY ckey;      /* 源色键（SetColorKey）：光标/精灵透明抠图 */
+    int    ckey_valid;
 };
 
 typedef struct {
@@ -206,10 +367,9 @@ STUB(surf_GetAttachedSurface,3)
 STUB(surf_GetBltStatus,2)
 STUB(surf_GetCaps,2)
 STUB(surf_GetClipper,2)
-STUB(surf_GetColorKey,3)STUB(surf_GetFlipStatus,2)
+STUB(surf_GetFlipStatus,2)
 STUB(surf_GetOverlayPosition,3)
 STUB(surf_Initialize,3)
-STUB(surf_SetColorKey,3)
 STUB(surf_SetOverlayPosition,3)
 STUB(surf_UpdateOverlay,6)
 STUB(surf_UpdateOverlayDisplay,2)
@@ -226,6 +386,28 @@ STUB(surf_ChangeUniquenessValue,1)
 
 STUB(clip_Initialize,3)
 STUB(clip_IsClipListChanged,2)
+
+/* 源色键：游戏用 SetColorKey + Blt/BltFast(SRCCOLORKEY) 画光标和精灵；
+   之前是 stub，导致源图里的"黑底"被整块拷贝形成黑框。 */
+static HRESULT WINAPI surf_SetColorKey(void *self, DWORD flags, DDCOLORKEY *key)
+{
+    FakeSurf *s = (FakeSurf *)self;
+    if (!key) { s->ckey_valid = 0; pp("Surface::SetColorKey(clear)"); return DD_OK; }
+    s->ckey = *key;
+    s->ckey_valid = 1;
+    pp("Surface::SetColorKey(flags=0x%lX low=0x%lX high=0x%lX)", (unsigned long)flags,
+       (unsigned long)key->dwColorSpaceLowValue, (unsigned long)key->dwColorSpaceHighValue);
+    return DD_OK;
+}
+static HRESULT WINAPI surf_GetColorKey(void *self, DWORD flags, DDCOLORKEY *key)
+{
+    FakeSurf *s = (FakeSurf *)self;
+    (void)flags;
+    if (!key) return E_POINTER;
+    if (!s->ckey_valid) return DDERR_NOCOLORKEY;
+    *key = s->ckey;
+    return DD_OK;
+}
 
 static void vts_init(void)
 {
@@ -326,6 +508,8 @@ static void vts_init(void)
 
 /* ---------------- 工具 ---------------- */
 static LONG g_surface_count = 0;
+static FakeSurf *g_surfs[128];
+static int g_surfn = 0;
 static LONG g_present_count = 0;
 
 static void fill_surface_desc(FakeSurf *s, DDSURFACEDESC2 *d)
@@ -342,8 +526,8 @@ static void fill_surface_desc(FakeSurf *s, DDSURFACEDESC2 *d)
     d->ddpfPixelFormat.dwFlags = DDPF_RGB;
     d->ddpfPixelFormat.dwRGBBitCount = s->bpp;
     if (s->bpp == 16) {
-        d->ddpfPixelFormat.dwRBitMask = 0xF800;
-        d->ddpfPixelFormat.dwGBitMask = 0x07E0;
+        d->ddpfPixelFormat.dwRBitMask = 0x7C00;
+        d->ddpfPixelFormat.dwGBitMask = 0x03E0;
         d->ddpfPixelFormat.dwBBitMask = 0x001F;
     } else if (s->bpp == 32) {
         d->ddpfPixelFormat.dwRBitMask = 0x00FF0000;
@@ -353,6 +537,147 @@ static void fill_surface_desc(FakeSurf *s, DDSURFACEDESC2 *d)
         d->ddpfPixelFormat.dwFlags = DDPF_PALETTEINDEXED8;
     }
     d->lpSurface = s->locked ? s->buf : NULL;
+}
+
+static int convert_surface_bgra(FakeSurf *s)
+{
+    unsigned long i, n;
+    if (!s->buf) return 0;
+    n = s->w * s->h;
+    if (!s->conv) s->conv = (BYTE *)malloc(n * 4);
+    if (!s->conv) return 0;
+    if (s->bpp == 16) {
+        WORD *src = (WORD *)s->buf;
+        DWORD *dst = (DWORD *)s->conv;
+        for (i = 0; i < n; i++) {
+            WORD v = src[i];
+            DWORD r = (v >> 10) & 0x1F, g = (v >> 5) & 0x1F, b = v & 0x1F;
+            dst[i] = ((r * 255 / 31) << 16) | ((g * 255 / 31) << 8) | (b * 255 / 31);
+        }
+    } else if (s->bpp == 32) {
+        memcpy(s->conv, s->buf, n * 4);
+    } else if (s->bpp == 8) {
+        BYTE *src = s->buf;
+        DWORD *dst = (DWORD *)s->conv;
+        FakePal *pal = (FakePal *)s->palette;
+        for (i = 0; i < n; i++) {
+            BYTE idx = src[i];
+            BYTE r = 0, g = 0, b = 0;
+            if (pal) { r = pal->entries[idx].peRed; g = pal->entries[idx].peGreen; b = pal->entries[idx].peBlue; }
+            else { r = g = b = idx; }
+            dst[i] = ((DWORD)r << 16) | ((DWORD)g << 8) | (DWORD)b;
+        }
+    } else {
+        memset(s->conv, 0, n * 4);
+    }
+    return 1;
+}
+
+static void dump_surface_bmp(FakeSurf *s, const char *tag)
+{
+    static char dllpath[MAX_PATH];
+    char path[MAX_PATH];
+    BITMAPFILEHEADER fh;
+    BITMAPINFOHEADER ih;
+    FILE *f;
+    unsigned long y, x, row;
+    unsigned char *rowbuf;
+    if (!s->conv && !convert_surface_bgra(s)) return;
+    GetModuleFileNameA(g_self, dllpath, MAX_PATH);
+    {
+        char *p = strrchr(dllpath, '\\');
+        if (!p) return;
+        *p = 0;
+    }
+    sprintf(path, "%s\\%s-%lu-%lux%lu-%p.bmp", dllpath, tag, s->frames, (unsigned long)s->w, (unsigned long)s->h, (void *)s);
+    if (s->bpp == 16 && getenv("TGS_DUMP_RAW16")) {
+        char rawpath[MAX_PATH];
+        sprintf(rawpath, "%s\\raw16-%s-%lu-%lux%lu-%p.bmp", dllpath, tag, s->frames, (unsigned long)s->w, (unsigned long)s->h, (void *)s);
+        f = fopen(rawpath, "wb");
+        if (f) {
+            unsigned long rw = (unsigned long)s->w * 2;
+            ZeroMemory(&fh, sizeof(fh)); ZeroMemory(&ih, sizeof(ih));
+            fh.bfType = 0x4D42; fh.bfOffBits = sizeof(fh) + sizeof(ih); fh.bfSize = fh.bfOffBits + rw * s->h;
+            ih.biSize = sizeof(ih); ih.biWidth = (LONG)s->w; ih.biHeight = (LONG)s->h;
+            ih.biPlanes = 1; ih.biBitCount = 16; ih.biSizeImage = rw * s->h;
+            fwrite(&fh, 1, sizeof(fh), f);
+            fwrite(&ih, 1, sizeof(ih), f);
+            for (y = s->h; y > 0; y--) fwrite(s->buf + (size_t)(y - 1) * s->pitch, 1, rw, f);
+            fclose(f);
+            pp("  [dump] raw16 %s -> %s", tag, rawpath);
+        }
+    }
+    row = (unsigned long)s->w * 3;
+    if (row & 3) row += 4 - (row & 3);
+    rowbuf = (unsigned char *)calloc(1, row);
+    if (!rowbuf) return;
+    f = fopen(path, "wb");
+    if (!f) { free(rowbuf); return; }
+    ZeroMemory(&fh, sizeof(fh));
+    ZeroMemory(&ih, sizeof(ih));
+    fh.bfType = 0x4D42;
+    fh.bfOffBits = sizeof(fh) + sizeof(ih);
+    fh.bfSize = fh.bfOffBits + row * s->h;
+    ih.biSize = sizeof(ih);
+    ih.biWidth = (LONG)s->w;
+    ih.biHeight = (LONG)s->h;
+    ih.biPlanes = 1;
+    ih.biBitCount = 24;
+    ih.biSizeImage = row * s->h;
+    fwrite(&fh, 1, sizeof(fh), f);
+    fwrite(&ih, 1, sizeof(ih), f);
+    for (y = s->h; y > 0; y--) {
+        unsigned char *src = s->conv + (size_t)(y - 1) * s->w * 4;
+        memset(rowbuf, 0, row);
+        for (x = 0; x < s->w; x++) {
+            rowbuf[x * 3 + 0] = src[x * 4 + 0];
+            rowbuf[x * 3 + 1] = src[x * 4 + 1];
+            rowbuf[x * 3 + 2] = src[x * 4 + 2];
+        }
+        fwrite(rowbuf, 1, row, f);
+    }
+    fclose(f);
+    free(rowbuf);
+    pp("  [dump] %s frame=%lu -> %s", tag, s->frames, path);
+}
+
+static void dump_frame_bmp(FakeSurf *s)
+{
+    static int every = -2;
+    static int maxdump = 10;
+    static int dumped = 0;
+    if (every == -2) {
+        const char *e = getenv("TGS_DUMP_EVERY");
+        const char *m = getenv("TGS_DUMP_MAX");
+        every = e ? atoi(e) : 0;
+        if (m) maxdump = atoi(m);
+        if (maxdump <= 0) maxdump = 10;
+    }
+    if (every <= 0 || dumped >= maxdump) return;
+    if (s->frames == 0 || (s->frames % (unsigned long)every) != 0) return;
+    dump_surface_bmp(s, "primary");
+    dumped++;
+    {
+        int i;
+        for (i = 0; i < g_surfn; i++) {
+            FakeSurf *t = g_surfs[i];
+            if (!t || t->primary || t->dump_once) continue;
+            if (t->w < 640) continue;
+            t->dump_once = 1;
+            dump_surface_bmp(t, "bigsurf");
+        }
+    }
+}
+
+static void maybe_dump_offscreen(FakeSurf *s)
+{
+    static int enabled = -1;
+    static int dumped = 0;
+    if (enabled < 0) enabled = getenv("TGS_DUMP_SURF") ? 1 : 0;
+    if (!enabled || s->primary || s->w < 1000 || s->dump_once || dumped >= 6) return;
+    s->dump_once = 1;
+    dumped++;
+    dump_surface_bmp(s, "surf");
 }
 
 static void present_surface(FakeSurf *s)
@@ -371,8 +696,9 @@ static void present_surface(FakeSurf *s)
         DWORD *dst = (DWORD *)s->conv;
         for (i = 0; i < n; i++) {
             WORD v = src[i];
-            DWORD r = (v >> 11) & 0x1F, g = (v >> 5) & 0x3F, b = v & 0x1F;
-            dst[i] = ((r * 255 / 31)) | (((g * 255 / 63)) << 8) | (((b * 255 / 31)) << 16);
+            DWORD r = (v >> 10) & 0x1F, g = (v >> 5) & 0x1F, b = v & 0x1F;
+            /* 32bpp BI_RGB 内存布局是 B,G,R,X：DWORD = 0x00RRGGBB */
+            dst[i] = ((r * 255 / 31) << 16) | ((g * 255 / 31) << 8) | (b * 255 / 31);
         }
     } else if (s->bpp == 32) {
         memcpy(s->conv, s->buf, n * 4);
@@ -385,7 +711,7 @@ static void present_surface(FakeSurf *s)
             BYTE r = 0, g = 0, b = 0;
             if (pal) { r = pal->entries[idx].peRed; g = pal->entries[idx].peGreen; b = pal->entries[idx].peBlue; }
             else { r = g = b = idx; }
-            dst[i] = (DWORD)r | ((DWORD)g << 8) | ((DWORD)b << 16);
+            dst[i] = ((DWORD)r << 16) | ((DWORD)g << 8) | (DWORD)b;
         }
     } else return;
 
@@ -410,6 +736,99 @@ static void present_surface(FakeSurf *s)
            (unsigned long)s->w, (unsigned long)s->h, (unsigned long)s->bpp,
            (long)(rc.right - rc.left), (long)(rc.bottom - rc.top));
     if (s->present_budget > 0) s->present_budget--;
+    dump_frame_bmp(s);
+}
+
+/* ---------------- 窗口消息探针（子类化游戏窗口，只记录不改变行为） ---------------- */
+static WNDPROC g_orig_wndproc = NULL;
+static HWND    g_subclass_hwnd = NULL;
+
+static LPARAM scale_mouse_lp(LPARAM lp)
+{
+    RECT rc;
+    int x, y;
+    if (g_scale <= 1 || !g_subclass_hwnd || g_force_screen_w <= 0) return lp;
+    if (!GetClientRect(g_subclass_hwnd, &rc)) return lp;
+    if (rc.right <= 0 || rc.bottom <= 0) return lp;
+    x = (int)(short)LOWORD(lp);
+    y = (int)(short)HIWORD(lp);
+    x = x * g_force_screen_w / (int)rc.right;
+    y = y * g_force_screen_h / (int)rc.bottom;
+    return MAKELPARAM((WORD)x, (WORD)y);
+}
+
+static LRESULT CALLBACK my_wndproc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
+{
+    switch (msg) {
+    case 0x0020: /* WM_SETCURSOR：窗口化运行时隐藏系统白色鼠标箭头，游戏自己画光标 */
+        SetCursor(NULL);
+        return TRUE;
+    case 0x0010: pp("WNDPROC WM_CLOSE"); break;
+    case 0x0002: pp("WNDPROC WM_DESTROY"); break;
+    case 0x001C: pp("WNDPROC WM_ACTIVATEAPP active=%u", (unsigned)wp); break;
+    case 0x0006: pp("WNDPROC WM_ACTIVATE state=%u", (unsigned)LOWORD(wp)); break;
+    case 0x0008: pp("WNDPROC WM_KILLFOCUS"); break;
+    case 0x0007: pp("WNDPROC WM_SETFOCUS"); break;
+    case 0x0100: pp("WNDPROC WM_KEYDOWN vk=0x%X", (unsigned)wp); break;
+    case 0x0101: pp("WNDPROC WM_KEYUP vk=0x%X", (unsigned)wp); break;
+    case 0x0102: pp("WNDPROC WM_CHAR ch=0x%X", (unsigned)wp); break;
+    case 0x0200: SetCursor(NULL); pp("WNDPROC WM_MOUSEMOVE x=%d y=%d", (int)(short)LOWORD(lp), (int)(short)HIWORD(lp)); break;
+    case 0x0201: pp("WNDPROC WM_LBUTTONDOWN x=%d y=%d", (int)(short)LOWORD(lp), (int)(short)HIWORD(lp)); break;
+    case 0x0202: pp("WNDPROC WM_LBUTTONUP x=%d y=%d", (int)(short)LOWORD(lp), (int)(short)HIWORD(lp)); break;
+    case 0x0204: pp("WNDPROC WM_RBUTTONDOWN x=%d y=%d", (int)(short)LOWORD(lp), (int)(short)HIWORD(lp)); break;
+    case 0x0205: pp("WNDPROC WM_RBUTTONUP x=%d y=%d", (int)(short)LOWORD(lp), (int)(short)HIWORD(lp)); break;
+    case 0x0113: pp("WNDPROC WM_TIMER id=%u", (unsigned)wp); break;
+    case 0x0024: pp("WNDPROC WM_GETMINMAXINFO"); break;
+    case 0x0053: pp("WNDPROC WM_CONTEXTMENU"); break;
+    default: break;
+    }
+    if (!g_orig_wndproc) return DefWindowProcA(h, msg, wp, lp);
+    if (g_clip) {
+        switch (msg) {
+        case 0x0007: /* WM_SETFOCUS */
+            clip_game_cursor();
+            break;
+        case 0x0008: /* WM_KILLFOCUS */
+            unclip_game_cursor();
+            break;
+        case 0x0006: /* WM_ACTIVATE */
+            if (LOWORD(wp) == 0) unclip_game_cursor(); else clip_game_cursor();
+            break;
+        case 0x001C: /* WM_ACTIVATEAPP */
+            if (!wp) unclip_game_cursor(); else clip_game_cursor();
+            break;
+        default: break;
+        }
+    }
+    {
+        LPARAM out_lp = lp;
+        switch (msg) {
+        case 0x0200: case 0x0201: case 0x0202: case 0x0203:
+        case 0x0204: case 0x0205:
+            out_lp = scale_mouse_lp(lp);
+            break;
+        default: break;
+        }
+        {
+            /* 游戏自己的 WndProc 也可能会 SetCursor(箭头)；转发后再强制隐藏一次 */
+            LRESULT rv = CallWindowProcA(g_orig_wndproc, h, msg, wp, out_lp);
+            switch (msg) {
+            case 0x0020: case 0x0200: case 0x0201: case 0x0202:
+            case 0x0204: case 0x0205:
+                SetCursor(NULL);
+                break;
+            default: break;
+            }
+            return rv;
+        }
+    }
+}
+static void subclass_game_window(HWND hwnd)
+{
+    if (!hwnd || g_subclass_hwnd) return;
+    g_orig_wndproc = (WNDPROC)SetWindowLongPtrA(hwnd, GWLP_WNDPROC, (LONG_PTR)my_wndproc);
+    g_subclass_hwnd = hwnd;
+    pp("subclass game window hwnd=%p orig_wndproc=%p", (void *)hwnd, (void *)g_orig_wndproc);
 }
 
 /* ---------------- IDirectDraw4 ---------------- */
@@ -448,11 +867,50 @@ static HRESULT WINAPI dd_Initialize(void *self, GUID *guid)
     return DD_OK;
 }
 
+static void place_game_window(HWND hwnd, int cw, int ch)
+{
+    LONG style;
+    RECT r;
+    int ww, wh, x = 0, y = 0;
+    if (!hwnd || cw <= 0 || ch <= 0) return;
+    style = GetWindowLongA(hwnd, GWL_STYLE);
+    r.left = 0; r.top = 0; r.right = cw; r.bottom = ch;
+    AdjustWindowRect(&r, style, FALSE);
+    ww = (int)(r.right - r.left);
+    wh = (int)(r.bottom - r.top);
+    if (g_center) {
+        RECT wa;
+        if (SystemParametersInfoA(SPI_GETWORKAREA, 0, &wa, 0)) {
+            x = (int)wa.left + ((int)(wa.right - wa.left) - ww) / 2;
+            y = (int)wa.top + ((int)(wa.bottom - wa.top) - wh) / 2;
+        }
+    }
+    SetWindowPos(hwnd, NULL, x, y, ww, wh, SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+    pp("窗口尺寸: 客户区 %dx%d -> 窗口 %dx%d @%d,%d (border=%d center=%d clip=%d)", cw, ch, ww, wh, x, y, g_border, g_center, g_clip);
+    if (g_clip && GetForegroundWindow() == hwnd) clip_game_cursor();
+}
+
+static void setup_game_window(HWND hwnd)
+{
+    LONG style;
+    if (!hwnd || g_force_screen_w <= 0 || g_force_screen_h <= 0) return;
+    style = GetWindowLongA(hwnd, GWL_STYLE);
+    if (g_border) {
+        style &= ~WS_POPUP;
+        style |= WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
+    }
+    SetWindowLongA(hwnd, GWL_STYLE, style);
+    place_game_window(hwnd, g_force_screen_w * g_scale, g_force_screen_h * g_scale);
+}
+
 static HRESULT WINAPI dd_SetCooperativeLevel(void *self, HWND hwnd, DWORD flags)
 {
     FakeDD *d = (FakeDD *)self;
     d->hwnd = hwnd;
     pp("IDirectDraw4::SetCooperativeLevel(hwnd=%p flags=0x%lX) -> DD_OK", (void *)hwnd, (unsigned long)flags);
+    subclass_game_window(hwnd);
+    g_game_hwnd = hwnd;
+    setup_game_window(hwnd);
     return DD_OK;
 }
 
@@ -460,6 +918,7 @@ static HRESULT WINAPI dd_SetDisplayMode(void *self, DWORD w, DWORD h, DWORD bpp,
 {
     FakeDD *d = (FakeDD *)self;
     d->mode_w = w; d->mode_h = h; d->mode_bpp = bpp; d->mode_set = 1;
+    g_mode_w = (int)w; g_mode_h = (int)h;
     pp("IDirectDraw4::SetDisplayMode(%lu x %lu x %lu refresh=%lu flags=0x%lX) -> DD_OK（记录模式）",
        (unsigned long)w, (unsigned long)h, (unsigned long)bpp, (unsigned long)refresh, (unsigned long)flags);
     return DD_OK;
@@ -478,8 +937,8 @@ static HRESULT WINAPI dd_GetDisplayMode(void *self, DDSURFACEDESC2 *desc)
     desc->ddpfPixelFormat.dwFlags = DDPF_RGB;
     desc->ddpfPixelFormat.dwRGBBitCount = d->mode_bpp ? d->mode_bpp : 16;
     if (desc->ddpfPixelFormat.dwRGBBitCount == 16) {
-        desc->ddpfPixelFormat.dwRBitMask = 0xF800;
-        desc->ddpfPixelFormat.dwGBitMask = 0x07E0;
+        desc->ddpfPixelFormat.dwRBitMask = 0x7C00;
+        desc->ddpfPixelFormat.dwGBitMask = 0x03E0;
         desc->ddpfPixelFormat.dwBBitMask = 0x001F;
     }
     pp("IDirectDraw4::GetDisplayMode() -> %lux%lux%lu",
@@ -514,11 +973,36 @@ static FakeSurf *surface_new(FakeDD *dd, DWORD w, DWORD h, DWORD bpp, int primar
     s->dd = dd;
     s->primary = primary;
     s->w = w; s->h = h; s->bpp = bpp;
-    s->pitch = (LONG)(w * (bpp / 8));
-    s->buf = (BYTE *)calloc(1, (size_t)s->pitch * h + 16);
+    s->pitch = (LONG)(((w * (bpp / 8)) + 3) & ~3u);
+    /* 用 DIB section 承载 surface 像素，这样 GetDC 返回的是真正的 surface DC：
+       游戏常把软件渲染结果通过 surface->GetDC() + GDI 画上来，旧实现返回窗口 DC
+       会导致像素既不在 surface 里、又被 present 的零缓冲覆盖（黑屏）。 */
+    {
+        BITMAPINFO bi;
+        void *bits = NULL;
+        HDC screen = GetDC(NULL);
+        ZeroMemory(&bi, sizeof(bi));
+        bi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+        bi.bmiHeader.biWidth = (LONG)w;
+        bi.bmiHeader.biHeight = -(LONG)h;
+        bi.bmiHeader.biPlanes = 1;
+        bi.bmiHeader.biBitCount = (WORD)((bpp == 16 || bpp == 24 || bpp == 32) ? bpp : 32);
+        bi.bmiHeader.biCompression = BI_RGB;
+        bi.bmiHeader.biSizeImage = s->pitch * h;
+        s->memdc = CreateCompatibleDC(screen);
+        s->membmp = CreateDIBSection(screen, &bi, DIB_RGB_COLORS, &bits, NULL, 0);
+        ReleaseDC(NULL, screen);
+        if (s->memdc && s->membmp && bits) {
+            s->oldbm = SelectObject(s->memdc, s->membmp);
+            s->buf = (BYTE *)bits;
+            if (bpp != 16 && bpp != 24 && bpp != 32) s->bpp = 32;
+        }
+    }
+    if (!s->buf) s->buf = (BYTE *)calloc(1, (size_t)s->pitch * h + 16);
     if (!s->buf) { free(s); return NULL; }
     s->present_budget = primary ? 8 : 0;
     g_surface_count++;
+    if (g_surfn < 128) g_surfs[g_surfn++] = s;
     pp("  [new surface] %lux%lu bpp=%lu pitch=%ld primary=%d buf=%p (total=%ld)",
        (unsigned long)w, (unsigned long)h, (unsigned long)bpp, (long)s->pitch, primary,
        (void *)s->buf, (long)g_surface_count);
@@ -610,8 +1094,8 @@ static HRESULT WINAPI dd_EnumDisplayModes(void *self, DWORD flags, DDSURFACEDESC
         md.ddpfPixelFormat.dwFlags = DDPF_RGB;
         md.ddpfPixelFormat.dwRGBBitCount = d->mode_bpp ? d->mode_bpp : 16;
         if (md.ddpfPixelFormat.dwRGBBitCount == 16) {
-            md.ddpfPixelFormat.dwRBitMask = 0xF800;
-            md.ddpfPixelFormat.dwGBitMask = 0x07E0;
+            md.ddpfPixelFormat.dwRBitMask = 0x7C00;
+            md.ddpfPixelFormat.dwGBitMask = 0x03E0;
             md.ddpfPixelFormat.dwBBitMask = 0x001F;
         }
         size = 0;
@@ -655,7 +1139,17 @@ static ULONG WINAPI surf_Release(void *self)
     FakeSurf *s = (FakeSurf *)self;
     LONG r = InterlockedDecrement(&s->ref);
     pp("Surface::Release -> ref=%ld", (long)r);
-    if (r == 0) { free(s->buf); free(s->conv); free(s); }
+    if (r == 0) {
+        if (s->memdc) {
+            if (s->oldbm) SelectObject(s->memdc, s->oldbm);
+            if (s->membmp) DeleteObject(s->membmp);
+            DeleteDC(s->memdc);
+        } else {
+            free(s->buf);
+        }
+        free(s->conv);
+        free(s);
+    }
     return (ULONG)r;
 }
 
@@ -691,6 +1185,7 @@ static HRESULT WINAPI surf_Unlock(void *self, RECT *rect)
         pp("Surface::Unlock(%s %lux%lu)", s->primary ? "PRIMARY" : "offscreen",
            (unsigned long)s->w, (unsigned long)s->h);
     if (s->primary) present_surface(s);
+    else maybe_dump_offscreen(s);
     return DD_OK;
 }
 
@@ -722,22 +1217,30 @@ static HRESULT WINAPI surf_GetPixelFormat(void *self, DDPIXELFORMAT *pf)
     pf->dwSize = size ? size : sizeof(*pf);
     pf->dwFlags = DDPF_RGB;
     pf->dwRGBBitCount = s->bpp;
-    if (s->bpp == 16) { pf->dwRBitMask = 0xF800; pf->dwGBitMask = 0x07E0; pf->dwBBitMask = 0x001F; }
+    if (s->bpp == 16) { pf->dwRBitMask = 0x7C00; pf->dwGBitMask = 0x03E0; pf->dwBBitMask = 0x001F; }
     return DD_OK;
 }
 static HRESULT WINAPI surf_GetDC(void *self, HDC *dc)
 {
     FakeSurf *s = (FakeSurf *)self;
     HWND hwnd = s->dd ? s->dd->hwnd : NULL;
-    pp("Surface::GetDC() hwnd=%p", (void *)hwnd);
-    if (!hwnd || !dc) return DDERR_GENERIC;
+    if (!dc) return DDERR_GENERIC;
+    if (s->memdc) {
+        *dc = s->memdc;
+        pp("Surface::GetDC() -> surface DC %p (%lux%lu bpp=%lu)", (void *)s->memdc,
+           (unsigned long)s->w, (unsigned long)s->h, (unsigned long)s->bpp);
+        return DD_OK;
+    }
+    if (!hwnd) return DDERR_GENERIC;
     *dc = GetDC(hwnd);
     s->dc_hwnd = hwnd;
+    pp("Surface::GetDC() -> window DC %p", (void *)*dc);
     return *dc ? DD_OK : DDERR_GENERIC;
 }
 static HRESULT WINAPI surf_ReleaseDC(void *self, HDC dc)
 {
     FakeSurf *s = (FakeSurf *)self;
+    if (s->memdc) { pp("Surface::ReleaseDC(surface DC) -> DD_OK"); return DD_OK; }
     pp("Surface::ReleaseDC(%p)", (void *)dc);
     if (s->dc_hwnd && dc) ReleaseDC(s->dc_hwnd, dc);
     s->dc_hwnd = NULL;
@@ -755,8 +1258,9 @@ static HRESULT WINAPI surf_Restore(void *self)
     return DD_OK;
 }
 
-/* 把 src 的矩形复制到 dst 的矩形（支持 16bpp/32bpp；bpp 不同时做简单转换） */
-static void blit_copy(FakeSurf *dst, RECT *dest_rect, FakeSurf *src, RECT *src_rect)
+/* 把 src 的矩形复制到 dst 的矩形（支持 16bpp/32bpp；bpp 不同时做简单转换）
+   keyed=1 时按 src 的源色键跳过像素（透明，不写 dst） */
+static void blit_copy(FakeSurf *dst, RECT *dest_rect, FakeSurf *src, RECT *src_rect, int keyed)
 {
     int sx = src_rect ? (int)src_rect->left : 0;
     int sy = src_rect ? (int)src_rect->top : 0;
@@ -764,35 +1268,179 @@ static void blit_copy(FakeSurf *dst, RECT *dest_rect, FakeSurf *src, RECT *src_r
     int sh = src_rect ? (int)(src_rect->bottom - src_rect->top) : (int)src->h;
     int dx = dest_rect ? (int)dest_rect->left : 0;
     int dy = dest_rect ? (int)dest_rect->top : 0;
-    int y;
-    if (sw <= 0 || sh <= 0) return;
-    if (sx < 0) { sw += sx; dx -= sx; sx = 0; }
-    if (sy < 0) { sh += sy; dy -= sy; sy = 0; }
-    if (sx + sw > (int)src->w) sw = (int)src->w - sx;
-    if (sy + sh > (int)src->h) sh = (int)src->h - sy;
-    if (dx < 0) { sw += dx; sx -= dx; dx = 0; }
-    if (dy < 0) { sh += dy; sy -= dy; dy = 0; }
-    if (dx + sw > (int)dst->w) sw = (int)dst->w - dx;
-    if (dy + sh > (int)dst->h) sh = (int)dst->h - dy;
-    if (sw <= 0 || sh <= 0) return;
+    int dw = dest_rect ? (int)(dest_rect->right - dest_rect->left) : sw;
+    int dh = dest_rect ? (int)(dest_rect->bottom - dest_rect->top) : sh;
+    int use_key = keyed && src->ckey_valid;
+    unsigned long klo = src->ckey.dwColorSpaceLowValue;
+    unsigned long khi = src->ckey.dwColorSpaceHighValue;
+    int x0, y0, x1, y1, y;
+    int osx, osy, osw, osh, odw, odh;
+    if (sw <= 0 || sh <= 0 || dw <= 0 || dh <= 0) return;
+    if ((src->bpp != 16 && src->bpp != 32) || (dst->bpp != 16 && dst->bpp != 32)) return;
+    osx = sx; osy = sy; osw = sw; osh = sh; odw = dw; odh = dh;
+    /* 源矩形越出源表面时，必须同步按比例裁掉目标矩形对应部分，
+       否则会被当成“缩放”把整幅图压进目标区域（滚动时表现为竖条状花屏）。 */
+    if (sx < 0) {
+        int cut = -sx;
+        sw -= cut; sx = 0;
+        dx += (int)((long long)cut * odw / osw);
+        dw = (int)((long long)sw * odw / osw);
+    }
+    if (sy < 0) {
+        int cut = -sy;
+        sh -= cut; sy = 0;
+        dy += (int)((long long)cut * odh / osh);
+        dh = (int)((long long)sh * odh / osh);
+    }
+    if (osx + osw > (int)src->w) {
+        int ex = osx + osw - (int)src->w;
+        if (ex > sw) ex = sw;
+        sw -= ex;
+        dw = (int)((long long)sw * odw / osw);
+    }
+    if (osy + osh > (int)src->h) {
+        int ex = osy + osh - (int)src->h;
+        if (ex > sh) ex = sh;
+        sh -= ex;
+        dh = (int)((long long)sh * odh / osh);
+    }
+    if (sw <= 0 || sh <= 0 || dw <= 0 || dh <= 0) return;
+    x0 = dx; y0 = dy; x1 = dx + dw; y1 = dy + dh;
+    if (x0 < 0) x0 = 0;
+    if (y0 < 0) y0 = 0;
+    if (x1 > (int)dst->w) x1 = (int)dst->w;
+    if (y1 > (int)dst->h) y1 = (int)dst->h;
+    if (x1 <= x0 || y1 <= y0) return;
 
-    if (dst->bpp == src->bpp) {
-        int bytes = (int)(dst->bpp / 8);
-        for (y = 0; y < sh; y++)
-            memcpy(dst->buf + (size_t)(dy + y) * dst->pitch + (size_t)dx * bytes,
-                   src->buf + (size_t)(sy + y) * src->pitch + (size_t)sx * bytes,
-                   (size_t)sw * bytes);
-    } else if (dst->bpp == 32 && src->bpp == 16) {
-        DWORD *drow;
-        WORD *srow;
+    /* 同一表面内的滚动优化 Blt（游戏把画面整体上/下/左/右挪 30 像素）：
+       源和目标重叠时，必须按方向复制，否则会读到刚被覆盖的像素，产生重复条带（花屏）。
+       真实 DirectDraw 的 Blt 保证这种重叠复制等价于 memmove。 */
+    if (dst == src && dw == sw && dh == sh && dst->bpp == src->bpp) {
+        int overlap = 0, step_x = 1, step_y = 1;
+        if (dx != sx) {
+            if (dx > sx) { if (dx < sx + sw) { step_x = -1; overlap = 1; } }
+            else { if (sx < dx + dw) { overlap = 1; } }
+        }
+        if (dy != sy) {
+            if (dy > sy) { if (dy < sy + sh) { step_y = -1; overlap = 1; } }
+            else { if (sy < dy + dh) { overlap = 1; } }
+        }
+        if (overlap) {
+            int bytes = (int)(dst->bpp / 8);
+            int yy;
+            static int overlap_logged = 0;
+            if (!overlap_logged) {
+                overlap_logged = 1;
+                if (!g_log) log_open();
+                pp("自表面重叠 Blt 已按方向复制: dest=%ld,%ld src=%ld,%ld %dx%d step=(%d,%d)",
+                   (long)dx, (long)dy, (long)sx, (long)sy, sw, sh, step_x, step_y);
+            }
+            for (yy = 0; yy < sh; yy++) {
+                int row = (step_y > 0) ? yy : (sh - 1 - yy);
+                int yd = dy + row, ys = sy + row;
+                int xx;
+                if (yd < 0 || ys < 0 || yd >= (int)dst->h || ys >= (int)src->h) continue;
+                if (!use_key) {
+                    memmove(dst->buf + (size_t)yd * dst->pitch + (size_t)dx * bytes,
+                            src->buf + (size_t)ys * src->pitch + (size_t)sx * bytes,
+                            (size_t)sw * bytes);
+                } else if (bytes == 2) {
+                    WORD *drow = (WORD *)(dst->buf + (size_t)yd * dst->pitch) + dx;
+                    WORD *srow = (WORD *)(src->buf + (size_t)ys * src->pitch) + sx;
+                    for (xx = 0; xx < sw; xx++) {
+                        int col = (step_x > 0) ? xx : (sw - 1 - xx);
+                        WORD v = srow[col];
+                        if ((unsigned long)v < klo || (unsigned long)v > khi) drow[col] = v;
+                    }
+                } else if (bytes == 4) {
+                    DWORD *drow = (DWORD *)(dst->buf + (size_t)yd * dst->pitch) + dx;
+                    DWORD *srow = (DWORD *)(src->buf + (size_t)ys * src->pitch) + sx;
+                    for (xx = 0; xx < sw; xx++) {
+                        int col = (step_x > 0) ? xx : (sw - 1 - xx);
+                        DWORD v = srow[col];
+                        if ((unsigned long)v < klo || (unsigned long)v > khi) drow[col] = v;
+                    }
+                }
+            }
+            return;
+        }
+    }
+
+    /* 快路径：无缩放且完整落在目标内 */
+    if (dw == sw && dh == sh && x0 == dx && y0 == dy &&
+        x1 == dx + dw && y1 == dy + dh) {
+        if (dst->bpp == src->bpp) {
+            int bytes = (int)(dst->bpp / 8);
+            if (!use_key) {
+                for (y = 0; y < sh; y++)
+                    memcpy(dst->buf + (size_t)(dy + y) * dst->pitch + (size_t)dx * bytes,
+                           src->buf + (size_t)(sy + y) * src->pitch + (size_t)sx * bytes,
+                           (size_t)sw * bytes);
+            } else if (bytes == 2) {
+                for (y = 0; y < sh; y++) {
+                    WORD *drow = (WORD *)(dst->buf + (size_t)(dy + y) * dst->pitch) + dx;
+                    WORD *srow = (WORD *)(src->buf + (size_t)(sy + y) * src->pitch) + sx;
+                    int x;
+                    for (x = 0; x < sw; x++) {
+                        WORD v = srow[x];
+                        if ((unsigned long)v < klo || (unsigned long)v > khi) drow[x] = v;
+                    }
+                }
+            } else if (bytes == 4) {
+                for (y = 0; y < sh; y++) {
+                    DWORD *drow = (DWORD *)(dst->buf + (size_t)(dy + y) * dst->pitch) + dx;
+                    DWORD *srow = (DWORD *)(src->buf + (size_t)(sy + y) * src->pitch) + sx;
+                    int x;
+                    for (x = 0; x < sw; x++) {
+                        DWORD v = srow[x];
+                        if ((unsigned long)v < klo || (unsigned long)v > khi) drow[x] = v;
+                    }
+                }
+            }
+        } else if (dst->bpp == 32 && src->bpp == 16) {
+            for (y = 0; y < sh; y++) {
+                DWORD *drow = (DWORD *)(dst->buf + (size_t)(dy + y) * dst->pitch) + dx;
+                WORD *srow = (WORD *)(src->buf + (size_t)(sy + y) * src->pitch) + sx;
+                int x;
+                for (x = 0; x < sw; x++) {
+                    WORD v = srow[x];
+                    DWORD r, g, b;
+                    if (use_key && (unsigned long)v >= klo && (unsigned long)v <= khi) continue;
+                    r = (v >> 10) & 0x1F; g = (v >> 5) & 0x1F; b = v & 0x1F;
+                    drow[x] = ((r * 255 / 31) << 16) | ((g * 255 / 31) << 8) | (b * 255 / 31);
+                }
+            }
+        }
+        return;
+    }
+
+    /* 缩放路径：最近邻放大/缩小。
+       游戏的 UI 在 1024x768 等更高分辨率下会用 Blt 拉伸位图，若不处理会在原图大小之外留黑。 */
+    for (y = y0; y < y1; y++) {
+        int sry = sy + (int)((long long)(y - dy) * sh / dh);
+        BYTE *srow;
+        BYTE *drow = dst->buf + (size_t)y * dst->pitch;
         int x;
-        for (y = 0; y < sh; y++) {
-            drow = (DWORD *)(dst->buf + (size_t)(dy + y) * dst->pitch) + dx;
-            srow = (WORD *)(src->buf + (size_t)(sy + y) * src->pitch) + sx;
-            for (x = 0; x < sw; x++) {
-                WORD v = srow[x];
-                DWORD r = (v >> 11) & 0x1F, g = (v >> 5) & 0x3F, b = v & 0x1F;
-                drow[x] = (r * 255 / 31) | ((g * 255 / 63) << 8) | ((b * 255 / 31) << 16);
+        if (sry < 0) sry = 0;
+        if (sry >= (int)src->h) sry = (int)src->h - 1;
+        srow = src->buf + (size_t)sry * src->pitch;
+        for (x = x0; x < x1; x++) {
+            int srx = sx + (int)((long long)(x - dx) * sw / dw);
+            if (srx < 0) srx = 0;
+            if (srx >= (int)src->w) srx = (int)src->w - 1;
+            if (src->bpp == 16) {
+                WORD v = ((WORD *)srow)[srx];
+                if (use_key && (unsigned long)v >= klo && (unsigned long)v <= khi) continue;
+                if (dst->bpp == 16) ((WORD *)drow)[x] = v;
+                else {
+                    DWORD r = (v >> 10) & 0x1F, g = (v >> 5) & 0x1F, b = v & 0x1F;
+                    ((DWORD *)drow)[x] = ((r * 255 / 31) << 16) | ((g * 255 / 31) << 8) | (b * 255 / 31);
+                }
+            } else {
+                DWORD v = ((DWORD *)srow)[srx];
+                if (use_key && v >= klo && v <= khi) continue;
+                if (dst->bpp == 32) ((DWORD *)drow)[x] = v;
+                else ((WORD *)drow)[x] = (WORD)((((v >> 19) & 0x1F) << 10) | (((v >> 11) & 0x1F) << 5) | ((v >> 3) & 0x1F));
             }
         }
     }
@@ -802,9 +1450,19 @@ static HRESULT WINAPI surf_Blt(void *self, RECT *dest, void *src, RECT *srcrect,
 {
     FakeSurf *d = (FakeSurf *)self;
     FakeSurf *s = (FakeSurf *)src;
-    (void)flags; (void)fx;
-    pp("Surface::Blt(dest=%p src=%p srcRect=%p) primary(dst)=%d", (void *)dest, src, (void *)srcrect, d->primary);
-    if (s) blit_copy(d, dest, s, srcrect);
+    (void)fx;
+    if (g_debug_blit) {
+        if (!g_log) log_open();
+        pp("BLT dst=%lux%lu dest=%ld,%ld,%ld,%ld src=%lux%lu srcrect=%ld,%ld,%ld,%ld flags=0x%lX dsurf=%p ssurf=%p",
+           (unsigned long)d->w, (unsigned long)d->h,
+           dest ? (long)dest->left : -1L, dest ? (long)dest->top : -1L,
+           dest ? (long)dest->right : -1L, dest ? (long)dest->bottom : -1L,
+           s ? (unsigned long)s->w : 0UL, s ? (unsigned long)s->h : 0UL,
+           srcrect ? (long)srcrect->left : -1L, srcrect ? (long)srcrect->top : -1L,
+           srcrect ? (long)srcrect->right : -1L, srcrect ? (long)srcrect->bottom : -1L,
+           (unsigned long)flags, (void *)d, (void *)s);
+    }
+    if (s) blit_copy(d, dest, s, srcrect, (flags & 0x00008000UL) ? 1 : 0);   /* DDBLT_KEYSRC */
     if (d->primary) present_surface(d);
     return DD_OK;
 }
@@ -814,12 +1472,20 @@ static HRESULT WINAPI surf_BltFast(void *self, DWORD dx, DWORD dy, void *src, RE
     FakeSurf *d = (FakeSurf *)self;
     FakeSurf *s = (FakeSurf *)src;
     RECT dr;
-    (void)flags;
     dr.left = (LONG)dx; dr.top = (LONG)dy;
     dr.right = (LONG)dx + (srcrect ? (srcrect->right - srcrect->left) : (LONG)(s ? s->w : 0));
     dr.bottom = (LONG)dy + (srcrect ? (srcrect->bottom - srcrect->top) : (LONG)(s ? s->h : 0));
-    pp("Surface::BltFast(dx=%lu dy=%lu src=%p) primary(dst)=%d", (unsigned long)dx, (unsigned long)dy, src, d->primary);
-    if (s) blit_copy(d, &dr, s, srcrect);
+    pp("Surface::BltFast(dx=%lu dy=%lu src=%p flags=0x%lX) primary(dst)=%d", (unsigned long)dx, (unsigned long)dy, src, (unsigned long)flags, d->primary);
+    if (g_debug_blit) {
+        if (!g_log) log_open();
+        pp("BLTFAST dst=%lux%lu dx=%lu dy=%lu src=%lux%lu srcrect=%ld,%ld,%ld,%ld flags=0x%lX",
+           (unsigned long)d->w, (unsigned long)d->h, (unsigned long)dx, (unsigned long)dy,
+           s ? (unsigned long)s->w : 0UL, s ? (unsigned long)s->h : 0UL,
+           srcrect ? (long)srcrect->left : -1L, srcrect ? (long)srcrect->top : -1L,
+           srcrect ? (long)srcrect->right : -1L, srcrect ? (long)srcrect->bottom : -1L,
+           (unsigned long)flags);
+    }
+    if (s) blit_copy(d, &dr, s, srcrect, (flags & 0x00000001UL) ? 1 : 0);   /* DDBLTFAST_SRCCOLORKEY */
     if (d->primary) present_surface(d);
     return DD_OK;
 }
@@ -941,6 +1607,191 @@ static void *g_real_enum_a = NULL;
 static void *g_real_enum_w = NULL;
 static void *g_real_enum_ex_a = NULL;
 static void *g_real_enum_ex_w = NULL;
+
+/* ---------------- CreateFileA IAT 修正（Win11 兼容） ----------------
+ * 根因：Tgs.exe 的 FUN_00415870（读档/战役 .Tgs/.mis 条目读取）在栈上构造
+ * SECURITY_ATTRIBUTES 时只写了 nLength=12，bInheritHandle / lpSecurityDescriptor
+ * 保留栈垃圾。Win9x 不校验，Win11 会校验 lpSecurityDescriptor，导致 CreateFileA
+ * 返回 INVALID_HANDLE_VALUE → 读档/独立战场列表为空（第一次打开必现）。
+ * 处理：把 Tgs.exe 导入表里的 CreateFileA 换成包装函数，统一传 NULL 安全属性。
+ */
+typedef HANDLE (WINAPI *PFN_CreateFileA)(LPCSTR, DWORD, DWORD, LPSECURITY_ATTRIBUTES, DWORD, DWORD, HANDLE);
+static PFN_CreateFileA g_real_cfa = NULL;
+
+/* MCI 视频调试：记录 mciSendCommandA 调用（之后用于缩放视频目标矩形） */
+typedef DWORD (WINAPI *PFN_mciSendCommandA)(UINT, UINT, DWORD_PTR, DWORD_PTR);
+static PFN_mciSendCommandA g_real_mci = NULL;
+static int g_mci_logged = 0;
+static DWORD WINAPI hook_mciSendCommandA(UINT dev, UINT msg, DWORD_PTR flags, DWORD_PTR parms)
+{
+    /* MCI_PUT + MCI_DGV_RECT：把视频目标矩形按“强制分辨率/当前低分辨率模式”放大，
+       否则动画会缩在放大窗口的左上角。字段布局实测为 RECT{x,y,w,h}（parms+4 起）。 */
+    if (msg == 0x0842 && (flags & 0x00040000) && parms && g_force_screen_w > 0) {
+        int target_w = g_force_screen_w * (g_scale > 0 ? g_scale : 1);
+        int target_h = g_force_screen_h * (g_scale > 0 ? g_scale : 1);
+        if (g_mode_w > 0 && g_mode_h > 0 && (target_w > g_mode_w || target_h > g_mode_h)) {
+            DWORD *p = (DWORD *)parms;
+            p[1] = p[1] * (DWORD)target_w / (DWORD)g_mode_w;
+            p[2] = p[2] * (DWORD)target_h / (DWORD)g_mode_h;
+            p[3] = p[3] * (DWORD)target_w / (DWORD)g_mode_w;
+            p[4] = p[4] * (DWORD)target_h / (DWORD)g_mode_h;
+            if (!g_dib_scaled_logged) {
+                g_dib_scaled_logged = 1;
+                if (!g_log) log_open();
+                pp("MCI_PUT 视频矩形放大: mode=%dx%d target=%dx%d -> %lu,%lu %lux%lu",
+                   g_mode_w, g_mode_h, target_w, target_h,
+                   (unsigned long)p[1], (unsigned long)p[2],
+                   (unsigned long)p[3], (unsigned long)p[4]);
+            }
+        }
+    }
+    if (g_mci_logged < 24) {
+        g_mci_logged++;
+        if (!g_log) log_open();
+        if (parms) {
+            DWORD *p = (DWORD *)parms;
+            pp("mciSendCommand(dev=%u msg=0x%X flags=0x%lX p0=%08lX p1=%08lX p2=%08lX p3=%08lX p4=%08lX p5=%08lX)",
+               (unsigned)dev, (unsigned)msg, (unsigned long)flags,
+               (unsigned long)p[0], (unsigned long)p[1], (unsigned long)p[2],
+               (unsigned long)p[3], (unsigned long)p[4], (unsigned long)p[5]);
+        } else {
+            pp("mciSendCommand(dev=%u msg=0x%X flags=0x%lX parms=NULL)", (unsigned)dev, (unsigned)msg, (unsigned long)flags);
+        }
+    }
+    return g_real_mci ? g_real_mci(dev, msg, flags, parms) : 0;
+}
+
+/* 游戏会 SetCursor 成系统箭头；统一改成 NULL，避免窗口化时出现白色系统光标 */
+typedef HCURSOR (WINAPI *PFN_SetCursor)(HCURSOR);
+static PFN_SetCursor g_real_setcursor = NULL;
+static int g_setcursor_logged = 0;
+static HCURSOR WINAPI hook_SetCursor(HCURSOR cur)
+{
+    if (!g_setcursor_logged) {
+        g_setcursor_logged = 1;
+        if (!g_log) log_open();
+        pp("SetCursor(%p) -> 强制隐藏系统光标", (void *)cur);
+    }
+    return g_real_setcursor ? g_real_setcursor(NULL) : NULL;
+}
+
+static int WINAPI hook_SetDIBitsToDevice(HDC hdc, int xd, int yd, DWORD w, DWORD hh,
+                                         int xs, int ys, UINT start, UINT lines,
+                                         const void *bits, const BITMAPINFO *bmi, UINT cu)
+{
+    static int dib_dbg = 0;
+    if (dib_dbg < 12 && g_game_hwnd) {
+        HWND dwnd = g_gwdc ? g_gwdc(hdc) : NULL;
+        if (dwnd == g_game_hwnd || g_mode_w <= 640) {
+            dib_dbg++;
+            if (!g_log) log_open();
+            pp("SetDIBitsToDevice(dc=%p wnd=%p w=%lu h=%lu dest=%d,%d src=%d,%d mode=%dx%d)",
+               (void *)hdc, (void *)dwnd, (unsigned long)w, (unsigned long)hh,
+               xd, yd, xs, ys, g_mode_w, g_mode_h);
+        }
+    }
+    /* 只处理“整帧画到游戏窗口”的情况：视频/标题/过场 */
+    if (g_game_hwnd && g_mode_w > 0 && w >= 320 && hh >= 200) {
+        HWND wnd = g_gwdc ? g_gwdc(hdc) : NULL;
+        if (wnd == g_game_hwnd && g_stretchdibits) {
+            RECT cr;
+            if (GetClientRect(g_game_hwnd, &cr) && cr.right > 0 && cr.bottom > 0) {
+                int cw = (int)cr.right, ch = (int)cr.bottom;
+                if (cw != (int)w || ch != (int)hh) {
+                    int r = g_stretchdibits(hdc, 0, 0, cw, ch, xs, ys, (int)w, (int)hh,
+                                            bits, bmi, DIB_RGB_COLORS, SRCCOPY);
+                    if (!g_dib_scaled_logged) {
+                        g_dib_scaled_logged = 1;
+                        if (!g_log) log_open();
+                        pp("SetDIBitsToDevice 缩放: %lux%lu -> 客户区 %dx%d", (unsigned long)w, (unsigned long)hh, cw, ch);
+                    }
+                    return r;
+                }
+            }
+        }
+    }
+    return g_real_setdibits ? g_real_setdibits(hdc, xd, yd, w, hh, xs, ys, start, lines, bits, bmi, cu) : 0;
+}
+
+static HANDLE WINAPI hook_CreateFileA(LPCSTR name, DWORD access, DWORD share,
+                                      LPSECURITY_ATTRIBUTES sa, DWORD disp,
+                                      DWORD flags, HANDLE tmpl)
+{
+    if (!g_real_cfa) return INVALID_HANDLE_VALUE;
+    if (sa) {
+        if (!g_log) log_open();
+        pp("CreateFileA sanitize SECURITY_ATTRIBUTES: %s (len=%lu inherit=%ld sd=%p -> NULL)",
+           name ? name : "?", (unsigned long)sa->nLength, (long)sa->bInheritHandle,
+           (void *)sa->lpSecurityDescriptor);
+        sa = NULL;
+    }
+    return g_real_cfa(name, access, share, sa, disp, flags, tmpl);
+}
+
+static void patch_iat_one(const char *funcname, void *hookfn, void **orig)
+{
+    HMODULE exe = GetModuleHandleA(NULL);
+    IMAGE_DOS_HEADER *dos;
+    IMAGE_NT_HEADERS *nt;
+    IMAGE_IMPORT_DESCRIPTOR *imp;
+    DWORD imp_rva;
+    if (!exe) return;
+    dos = (IMAGE_DOS_HEADER *)exe;
+    if (dos->e_magic != IMAGE_DOS_SIGNATURE) return;
+    nt = (IMAGE_NT_HEADERS *)((BYTE *)exe + dos->e_lfanew);
+    if (nt->Signature != IMAGE_NT_SIGNATURE) return;
+    imp_rva = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT].VirtualAddress;
+    if (!imp_rva) return;
+    imp = (IMAGE_IMPORT_DESCRIPTOR *)((BYTE *)exe + imp_rva);
+    for (; imp->Name; imp++) {
+        IMAGE_THUNK_DATA *orig_thunk, *first;
+        int i;
+        if (!imp->OriginalFirstThunk || !imp->FirstThunk) continue;
+        orig_thunk = (IMAGE_THUNK_DATA *)((BYTE *)exe + imp->OriginalFirstThunk);
+        first = (IMAGE_THUNK_DATA *)((BYTE *)exe + imp->FirstThunk);
+        for (i = 0; orig_thunk[i].u1.AddressOfData; i++) {
+            IMAGE_IMPORT_BY_NAME *ibn;
+            DWORD old;
+            if (IMAGE_SNAP_BY_ORDINAL(orig_thunk[i].u1.Ordinal)) continue;
+            ibn = (IMAGE_IMPORT_BY_NAME *)((BYTE *)exe + orig_thunk[i].u1.AddressOfData);
+            if (strcmp((const char *)ibn->Name, funcname) != 0) continue;
+            if (!*orig) *orig = (void *)first[i].u1.Function;
+            if (VirtualProtect(&first[i].u1.Function, sizeof(void *), PAGE_READWRITE, &old)) {
+                first[i].u1.Function = (ULONG_PTR)hookfn;
+                VirtualProtect(&first[i].u1.Function, sizeof(void *), old, &old);
+                if (!g_log) log_open();
+                pp("IAT patched %s at %p (orig=%p)", funcname, (void *)&first[i].u1.Function, *orig);
+            }
+            return;
+        }
+    }
+}
+
+static void patch_iat_createfilea(void)
+{
+    patch_iat_one("CreateFileA", (void *)hook_CreateFileA, (void **)&g_real_cfa);
+    patch_iat_one("GetSystemMetrics", (void *)hook_GetSystemMetrics, (void **)&g_real_gsm);
+    patch_iat_one("GetCursorPos", (void *)hook_GetCursorPos, (void **)&g_real_gcp);
+    patch_iat_one("SetDIBitsToDevice", (void *)hook_SetDIBitsToDevice, (void **)&g_real_setdibits);
+    patch_iat_one("mciSendCommandA", (void *)hook_mciSendCommandA, (void **)&g_real_mci);
+    patch_iat_one("SetCursor", (void *)hook_SetCursor, (void **)&g_real_setcursor);
+    if (!g_stretchdibits) g_stretchdibits = (PFN_StretchDIBits)GetProcAddress(GetModuleHandleA("gdi32.dll"), "StretchDIBits");
+    if (!g_gwdc) g_gwdc = (PFN_GetWindowFromDC)GetProcAddress(GetModuleHandleA("user32.dll"), "GetWindowFromDC");
+}
+
+BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID reserved)
+{
+    (void)reserved;
+    if (reason == DLL_PROCESS_ATTACH) {
+        g_self = inst;
+        DisableThreadLibraryCalls(inst);
+        load_scale();
+        load_force_screen();
+        load_window_opts();
+        patch_iat_createfilea();
+    }
+    return TRUE;
+}
 
 static void real_load(void)
 {

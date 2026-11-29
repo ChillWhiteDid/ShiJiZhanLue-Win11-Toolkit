@@ -21,6 +21,9 @@ param(
   [switch]$Screenshot,
   [switch]$AutoOk,
   [int]$ShotAt = 0,
+  [string]$ShotTimes = '',
+  [string]$InputAt = '',
+  [switch]$ScreenShots,
   [switch]$KeepAlive
 )
 
@@ -69,10 +72,20 @@ public class TgsWin {
     [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out RECT r);
     [DllImport("user32.dll")] static extern bool PrintWindow(IntPtr h, IntPtr hdc, uint flags);
     [DllImport("user32.dll")] static extern IntPtr GetWindowDC(IntPtr h);
+    [DllImport("user32.dll")] static extern IntPtr GetDC(IntPtr h);
     [DllImport("user32.dll")] static extern int ReleaseDC(IntPtr h, IntPtr dc);
+    [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern IntPtr FindWindowW(string cls, string title);
     [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr h, uint msg, IntPtr w, IntPtr l);
+    [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+    [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+    [DllImport("user32.dll")] public static extern void mouse_event(uint flags, uint dx, uint dy, uint data, uint extra);
+    [DllImport("user32.dll")] public static extern void keybd_event(byte vk, byte scan, uint flags, uint extra);
+    [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr h, out RECT r);
+    [DllImport("user32.dll")] static extern bool ClientToScreen(IntPtr h, ref POINT p);
+    [DllImport("gdi32.dll")] static extern bool BitBlt(IntPtr dst, int x, int y, int w, int h, IntPtr src, int sx, int sy, uint rop);
 
     public struct RECT { public int Left, Top, Right, Bottom; }
+    public struct POINT { public int X, Y; }
     delegate bool EnumProc(IntPtr h, IntPtr lp);
 
     public static string Text(IntPtr h) {
@@ -112,6 +125,26 @@ public class TgsWin {
         }, IntPtr.Zero);
         return found;
     }
+    public static IntPtr FindTgs() { return FindWindowW("Tgs", null); }
+    public static bool SaveScreen(string path) {
+        IntPtr h = FindTgs();
+        if (h == IntPtr.Zero) return false;
+        RECT r; GetWindowRect(h, out r);
+        int w = r.Right - r.Left, hh = r.Bottom - r.Top;
+        if (w <= 0 || hh <= 0) return false;
+        try {
+            using (var bmp = new Bitmap(w, hh))
+            using (var g = Graphics.FromImage(bmp)) {
+                IntPtr hdc = g.GetHdc();
+                IntPtr sdc = GetDC(IntPtr.Zero);
+                bool ok = BitBlt(hdc, 0, 0, w, hh, sdc, r.Left, r.Top, 0x00CC0020);
+                ReleaseDC(IntPtr.Zero, sdc);
+                g.ReleaseHdc(hdc);
+                if (ok) bmp.Save(path, ImageFormat.Png);
+                return ok;
+            }
+        } catch { return false; }
+    }
     public static IntPtr FindDialog(uint pid) {        IntPtr found = IntPtr.Zero;
         EnumWindows(delegate(IntPtr h, IntPtr lp) {
             uint wpid; GetWindowThreadProcessId(h, out wpid);
@@ -139,12 +172,47 @@ public class TgsWin {
             using (var bmp = new Bitmap(w, hgt))
             using (var g = Graphics.FromImage(bmp)) {
                 IntPtr hdc = g.GetHdc();
-                bool ok = PrintWindow(h, hdc, 0);
+                bool ok = PrintWindow(h, hdc, 2 /* PW_RENDERFULLCONTENT */);
+                if (!ok) ok = PrintWindow(h, hdc, 0);
+                if (!ok) {
+                    IntPtr wdc = GetWindowDC(h);
+                    if (wdc != IntPtr.Zero) {
+                        ok = BitBlt(hdc, 0, 0, w, hgt, wdc, 0, 0, 0x00CC0020 /* SRCCOPY */);
+                        ReleaseDC(h, wdc);
+                    }
+                }
                 g.ReleaseHdc(hdc);
                 if (ok) bmp.Save(path, ImageFormat.Png);
                 return ok;
             }
         } catch { return false; }
+    }
+    // 真实输入：先置前台，再 SetCursorPos + mouse_event / keybd_event
+    public static bool SendClick(IntPtr h, bool right) {
+        if (!SetForegroundWindow(h)) return false;
+        RECT cr; GetClientRect(h, out cr);
+        POINT p; p.X = (cr.Right - cr.Left) / 2; p.Y = (cr.Bottom - cr.Top) / 2;
+        ClientToScreen(h, ref p);
+        SetCursorPos(p.X, p.Y);
+        mouse_event(right ? 0x0008u : 0x0002u, 0, 0, 0, 0); // down
+        mouse_event(right ? 0x0010u : 0x0004u, 0, 0, 0, 0); // up
+        return true;
+    }
+    public static bool SendKey(byte vk) {
+        keybd_event(vk, 0, 0, 0);
+        keybd_event(vk, 0, 2 /* KEYEVENTF_KEYUP */, 0);
+        return true;
+    }
+    public static bool SendClickAt(int x, int y) {
+        SetCursorPos(x, y);
+        System.Threading.Thread.Sleep(100);
+        /* 强制先产生 WM_MOUSEMOVE，确保游戏内部光标坐标在按下前已更新 */
+        mouse_event(0x0001u /* MOUSEEVENTF_MOVE */, 0, 0, 0, 0);
+        System.Threading.Thread.Sleep(150);
+        mouse_event(0x0002u, 0, 0, 0, 0);
+        System.Threading.Thread.Sleep(500);
+        mouse_event(0x0004u, 0, 0, 0, 0);
+        return true;
     }
 }
 "@ -ReferencedAssemblies System.Drawing
@@ -174,9 +242,32 @@ Log ("started pid={0} at {1}" -f $p.Id, $t0.ToString('HH:mm:ss.fff'))
 $seen = @{}
 $lastWindows = @()
 $clickedOk = $false
-$shotDone = $false
 $i = 0
 $maxTicks = [int]($Seconds * 10)
+# 多时间点截图（秒）
+$shotList = @()
+if ($ShotAt -gt 0) { $shotList += $ShotAt }
+if ($ShotTimes) {
+    foreach ($s in $ShotTimes.Split(',')) { $v = 0; if ([int]::TryParse($s.Trim(), [ref]$v)) { $shotList += $v } }
+}
+$shotList = @($shotList | Sort-Object -Unique)
+$shotDone = @{}
+# 真实输入事件："秒:动作"（动作：CLICK / CLICKR / ESC / SPACE / ENTER / F1 ...）
+$inputEvents = @()
+if ($InputAt) {
+    foreach ($e in $InputAt.Split(';')) {
+        $parts = $e.Split(':')
+        if ($parts.Count -eq 2) {
+            $sec = 0
+            if ([int]::TryParse($parts[0].Trim(), [ref]$sec)) {
+                $inputEvents += [pscustomobject]@{ Sec = $sec; Action = $parts[1].Trim().ToUpper() }
+            }
+        }
+    }
+}
+$inputFired = @{}
+Log ("shots   : {0}" -f ($(if ($shotList.Count) { ($shotList -join ',') + 's' } else { '(none)' })))
+Log ("inputs  : {0}" -f ($(if ($inputEvents.Count) { (($inputEvents | ForEach-Object { $_.Sec.ToString() + ':' + $_.Action }) -join ',') } else { '(none)' })))
 while ($i -lt $maxTicks) {
     Start-Sleep -Milliseconds 100
     $i++
@@ -200,13 +291,58 @@ while ($i -lt $maxTicks) {
             }
         }
         $lastWindows = $wins
-        if ($ShotAt -gt 0 -and -not $shotDone -and ((Get-Date) - $t0).TotalSeconds -ge $ShotAt) {
-            $shotDone = $true
-            $gh = [TgsWin]::FindByClass([uint32]$p.Id, 'Tgs')
-            if ($gh -ne [IntPtr]::Zero) {
-                $png = Join-Path $runDir ("shot-{0}s.png" -f $ShotAt)
-                if ([TgsWin]::SaveWindow($gh, $png)) { Log ("shot: " + $png) } else { Log 'shot: PrintWindow failed' }
-            } else { Log 'shot: game window (class Tgs) not found' }
+        $elapsed = ((Get-Date) - $t0).TotalSeconds
+        # ---- 多时间点截图 ----
+        foreach ($st in $shotList) {
+            if (-not $shotDone.ContainsKey($st) -and $elapsed -ge $st) {
+                $shotDone[$st] = $true
+                $gh = [TgsWin]::FindByClass([uint32]$p.Id, 'Tgs')
+                if ($gh -ne [IntPtr]::Zero) {
+                    $png = Join-Path $runDir ("shot-{0}s.png" -f $st)
+                    if ([TgsWin]::SaveWindow($gh, $png)) { Log ("shot: " + $png) } else { Log ("shot {0}s: PrintWindow failed" -f $st) }
+                } else { Log ("shot {0}s: game window (class Tgs) not found" -f $st) }
+                if ($ScreenShots) {
+                    $spng = Join-Path $runDir ("screen-{0}s.png" -f $st)
+                    if ([TgsWin]::SaveScreen($spng)) { Log ("screen shot: " + $spng) } else { Log ("screen shot {0}s: failed" -f $st) }
+                }
+            }
+        }
+        # ---- 真实输入 ----
+        for ($k = 0; $k -lt $inputEvents.Count; $k++) {
+            if (-not $inputFired.ContainsKey($k) -and $elapsed -ge $inputEvents[$k].Sec) {
+                $inputFired[$k] = $true
+                $gh = [TgsWin]::FindTgs()
+                if ($gh -eq [IntPtr]::Zero) { Log ("input {0}s {1}: game window not found" -f $inputEvents[$k].Sec, $inputEvents[$k].Action); continue }
+                [void][TgsWin]::SetForegroundWindow($gh)
+                Start-Sleep -Milliseconds 80
+                $act = $inputEvents[$k].Action
+                $ok = $false
+                switch ($act) {
+                    'CLICK'  { $ok = [TgsWin]::SendClick($gh, $false) }
+                    'CLICKR' { $ok = [TgsWin]::SendClick($gh, $true) }
+                    'ESC'    { $ok = [TgsWin]::SendKey(0x1B) }
+                    'ENTER'  { $ok = [TgsWin]::SendKey(0x0D) }
+                    'SPACE'  { $ok = [TgsWin]::SendKey(0x20) }
+                    'UP'     { $ok = [TgsWin]::SendKey(0x26) }
+                    'DOWN'   { $ok = [TgsWin]::SendKey(0x28) }
+                    'LEFT'   { $ok = [TgsWin]::SendKey(0x25) }
+                    'RIGHT'  { $ok = [TgsWin]::SendKey(0x27) }
+                    'TAB'    { $ok = [TgsWin]::SendKey(0x09) }
+                    default  {
+                        if ($act -like 'CLICK@*') {
+                            $coords = $act.Substring(6).Split(',')
+                            if ($coords.Count -eq 2) {
+                                $cx = 0; $cy = 0
+                                [void][int]::TryParse($coords[0], [ref]$cx)
+                                [void][int]::TryParse($coords[1], [ref]$cy)
+                                $ok = [TgsWin]::SendClickAt($cx, $cy)
+                                Log ("input {0}s CLICK@ {1},{2}" -f $inputEvents[$k].Sec, $cx, $cy)
+                            }
+                        }
+                    }
+                }
+                Log ("input {0}s {1}: sent={2}" -f $inputEvents[$k].Sec, $act, $ok)
+            }
         }
         if ($AutoOk -and -not $clickedOk) {
             $dlg = [TgsWin]::FindDialog([uint32]$p.Id)
