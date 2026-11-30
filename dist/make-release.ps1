@@ -1,0 +1,102 @@
+﻿#requires -Version 5.1
+<#
+  make-release.ps1 — 生成 v1.0 便携包（dist\ShiJiZhanLue-Win11-Toolkit-vX.Y.zip）与 SHA256SUMS.txt
+
+  用法：
+    powershell -NoProfile -ExecutionPolicy Bypass -File dist\make-release.ps1 -Version 1.0
+
+  前置：
+    - 已用 build\build-proxy.bat / build\build-hook.bat 构建出 bin\ddraw.dll、bin\tgs-hook.dll；
+    - 版本号须与源码内 TGS_PROXY_VERSION / TGS_HOOK_VERSION、git tag、GitHub Release 标题一致。
+
+  包内容（不含游戏本体）：
+    bin\ddraw.dll、bin\tgs-hook.dll、tools\*、build\*、doc\*、README.md、LICENSE、
+    使用说明.txt、out\game\（空目录，仅占位文件）
+#>
+param(
+    [Parameter(Mandatory = $true)][string]$Version,
+    [string]$OutDir = ''
+)
+$ErrorActionPreference = 'Stop'
+$root = Split-Path -Parent $PSScriptRoot          # 仓库根（dist 的上一级）
+if (-not $OutDir) { $OutDir = $PSScriptRoot }     # 缺省输出到 dist\
+
+$name = 'ShiJiZhanLue-Win11-Toolkit-v' + $Version
+$zipPath = Join-Path $OutDir ($name + '.zip')
+$sumsPath = Join-Path $OutDir 'SHA256SUMS.txt'
+$stageRoot = Join-Path $env:TEMP ('tgs-release-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+$stage = Join-Path $stageRoot $name
+
+function Check-File([string]$rel) {
+    $p = Join-Path $root $rel
+    if (-not (Test-Path -LiteralPath $p)) { throw ("缺少发布文件：" + $rel) }
+    return $p
+}
+
+# 版本一致性检查：源码版本号 == -Version
+$hookH = Get-Content -LiteralPath (Join-Path $root 'shim\hook\tgs-hook.h') -Raw -Encoding UTF8
+$proxyC = Get-Content -LiteralPath (Join-Path $root 'shim\proxy\ddraw-proxy.c') -Raw -Encoding UTF8
+$vHook = ([regex]::Match($hookH, 'TGS_HOOK_VERSION\s+"([^"]+)"')).Groups[1].Value
+$vProxy = ([regex]::Match($proxyC, 'TGS_PROXY_VERSION\s+"([^"]+)"')).Groups[1].Value
+if ($vHook -ne $Version -or $vProxy -ne $Version) {
+    throw ("版本号不一致：-Version=" + $Version + " / TGS_HOOK_VERSION=" + $vHook + " / TGS_PROXY_VERSION=" + $vProxy)
+}
+Write-Host ("版本检查通过：TGS_HOOK_VERSION = TGS_PROXY_VERSION = " + $Version)
+
+# 收集文件
+$ddraw = Check-File 'bin\ddraw.dll'
+$hook = Check-File 'bin\tgs-hook.dll'
+New-Item -ItemType Directory -Path (Join-Path $stage 'bin') -Force | Out-Null
+Copy-Item -LiteralPath $ddraw -Destination (Join-Path $stage 'bin\ddraw.dll') -Force
+Copy-Item -LiteralPath $hook -Destination (Join-Path $stage 'bin\tgs-hook.dll') -Force
+
+foreach ($sub in @('tools', 'build', 'doc')) {
+    $src = Join-Path $root $sub
+    if (Test-Path -LiteralPath $src) {
+        Copy-Item -LiteralPath $src -Destination (Join-Path $stage $sub) -Recurse -Force
+    }
+}
+# 不打包：out\logs、out\tmp、out\p1、out\p2、out\mfm、游戏本体（out\game 只留空目录占位）
+$gameDir = Join-Path $stage 'out\game'
+New-Item -ItemType Directory -Path $gameDir -Force | Out-Null
+Set-Content -LiteralPath (Join-Path $gameDir 'PUT-GAME-FILES-HERE.txt') -Encoding ASCII -Value @(
+    '把《世纪战略》原版游戏文件放到本目录（与 Tgs.exe 同级）：',
+    'Tgs.exe、data1.mfm、TgsUnit.ren、Mission\、Standard\、Save\、Sound\、*.avi 等。',
+    '然后回到包根目录，双击 tools\start-game.cmd 启动。',
+    '游戏本体版权归原权利方所有，本发布包不包含这些文件。'
+)
+Copy-Item -LiteralPath (Check-File 'README.md') -Destination (Join-Path $stage 'README.md') -Force
+Copy-Item -LiteralPath (Check-File 'LICENSE') -Destination (Join-Path $stage 'LICENSE') -Force
+
+$readme = @"
+《世纪战略》Win11 工具包 v$Version —— 便携包使用说明
+
+1. 把原版游戏文件放进 out\game\（与 Tgs.exe 同级；本包不含游戏本体）。
+2. 双击 tools\start-game.cmd 启动（默认 1920x1080；首次会把 bin\ddraw.dll 部署到游戏目录并备份旧文件）。
+3. 其它用法：
+   tools\start-game.cmd -Screen 2560x1440     指定逻辑分辨率
+   tools\start-game.cmd -DeployOnly           只部署、不启动
+   tools\start-game.cmd -Restore              还原游戏目录（移除中间层 DLL）
+   tools\hook-smoke.ps1 -Force                自检（需 PowerShell；断言 ALL PASS）
+4. 需要重新构建时：安装 MinGW-w64 i686 gcc，设 TGS_GCC 或加入 PATH，运行 build\build-proxy.bat / build\build-hook.bat。
+5. 文档：README.md、doc\shim\、doc\reverse\；游戏本体版权归原权利方所有，本包不包含、不再分发。
+"@
+Set-Content -LiteralPath (Join-Path $stage '使用说明.txt') -Encoding UTF8 -Value $readme
+
+# 打包
+if (Test-Path -LiteralPath $zipPath) { Remove-Item -LiteralPath $zipPath -Force }
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+[IO.Compression.ZipFile]::CreateFromDirectory($stage, $zipPath, [IO.Compression.CompressionLevel]::Optimal, $false)
+Remove-Item -LiteralPath $stageRoot -Recurse -Force
+
+$zipItem = Get-Item -LiteralPath $zipPath
+$hash = (Get-FileHash -LiteralPath $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
+$sumLine = $hash + '  ' + $zipItem.Name
+Set-Content -LiteralPath $sumsPath -Encoding ASCII -Value $sumLine
+
+Write-Host ''
+Write-Host ("发布包：" + $zipPath)
+Write-Host ("大小  ：" + $zipItem.Length + " B")
+Write-Host ("SHA256：" + $hash)
+Write-Host ("校验和：" + $sumsPath)
+Write-Host 'MAKE_RELEASE_OK'

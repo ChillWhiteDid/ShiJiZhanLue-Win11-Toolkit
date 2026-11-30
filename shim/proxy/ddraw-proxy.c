@@ -18,6 +18,9 @@
 #define _WIN32_WINNT 0x0601
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+
+/* 应用版本（与 tgs-hook 的 TGS_HOOK_VERSION、git tag、GitHub Release 标题三处一致） */
+#define TGS_PROXY_VERSION "1.0"
 #include <unknwn.h>
 #include <ddraw.h>
 #include <stdio.h>
@@ -82,6 +85,7 @@ static void log_open(void)
         sz = ftell(g_log);
         if (sz == 0) fwrite("\xEF\xBB\xBF", 1, 3, g_log);   /* UTF-8 BOM，便于记事本/PowerShell 正确识别 */
         fprintf(g_log, "=== ddraw-proxy(fake) attach pid=%lu ===\n", (unsigned long)GetCurrentProcessId());
+        fprintf(g_log, "=== ShiJiZhanLue Win11 Toolkit v%s (ddraw proxy) ===\n", TGS_PROXY_VERSION);
         fflush(g_log);
     }
 }

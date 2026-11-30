@@ -133,7 +133,8 @@ if (-not $NoHook) {
     $proxyNew = Read-ProxyNewLog
     Assert ($proxyNew -match 'hook module: loaded') '代理记录了加载 hook 模块'
     Assert ($proxyNew -match 'TgsHook_Init -> 0') '代理调用 TgsHook_Init 返回 0（初始化成功）'
-    Assert ($text -match 'tgs-hook 0\.1\.0-M1') 'hook 模块被加载并写入版本横幅'
+    Assert ($text -match 'tgs-hook 1\.0') 'hook 模块被加载并写入版本横幅（v1.0）'
+    Assert ($proxyNew -match 'ShiJiZhanLue Win11 Toolkit v1\.0') '代理版本横幅 v1.0（ddraw proxy）'
     Assert ($text -match '目标校验 PASS') '目标校验 PASS（Tgs.exe 指纹一致）'
     Assert ($text -match '自检 inline patch: .* -> PASS') 'inline patch 引擎自检 PASS'
     Assert ($text -match '自检 vtable hook: .* -> PASS') 'vtable hook 引擎自检 PASS'

@@ -9,6 +9,7 @@
 > - ✅ **P1**：见 [`doc/shim/P1-兼容性实测.md`](doc/shim/P1-兼容性实测.md)。结论：Win11 本机 `SetDisplayMode` 对 **8/16/24/32bpp 全部**返回 `DDERR_UNSUPPORTED`；原版请求 **16bpp 独占全屏**，失败后弹 `SetDisplayMode fail` 并**干净退出（退出码 0）**；**窗口模式补丁不足以绕过，中间层必需**。
 > - ✅ **P2 中间层（呈现层）**：见 [`doc/shim/P2-中间层原型.md`](doc/shim/P2-中间层原型.md)。app-local `ddraw.dll` 假 `IDirectDraw4` + 16bpp RGB555 内存面 + DIB 呈现，已可启动 → 跳片头 → 标题 → 读档 / 新游戏进关卡；列表为空、白光标、滚动花屏等已修；`Tgs.exe` 哈希不变。
 > - 🧩 **P2.1 逻辑层 hook（M1 + M2 + M3 + M3b 完成）**：见 [`doc/shim/P2.1-hook模块.md`](doc/shim/P2.1-hook模块.md)。独立 `tgs-hook.dll` 由 `ddraw.dll` 加载；目标校验 + IAT/inline/vtable 引擎 + `GetSystemMetrics` 链式 hook 实测 ALL PASS；M2 分辨率策略由逻辑层接管，16:9（1280x720/1600x900/1920x1080）与 4:3 均进关实测通过；**M3 选中框已修复**：根因是 SystemPak PAKB 的 555 变体数据损坏，启动时把 SelfFrame.pa1 加载 mode 改为 0（选 565 半）即恢复黄/红六边形，`Tgs.exe` 未改、非自绘；**M3b 地图栅格已修复**：栅格是把 `CellFrame.pa1` 平铺到六角格，同源误用损坏的 555 半（满屏红/黄条带），同样改为 mode=0 选 565 半后恢复细黑六角网格。
+> - 📦 **发布 v1.0（2026-11-30）**：[GitHub Releases](https://github.com/ChillWhiteDid/ShiJiZhanLue-Win11-Toolkit/releases/tag/v1.0) 提供便携包（两个 DLL + tools/build/doc + 空 `out\game`，**不含游戏本体**）；打包脚本 [`dist/make-release.ps1`](dist/make-release.ps1)。
 > - ⬜ **未实现**：`.mis` / `.ren` / `.Tgs` 解析（P3）、数据 / 存档修改器（P4）。
 > - 路线见 [§5](#5-路线图)；Win11 侧现状与根因见 [`doc/shim/Win11运行现状与路线.md`](doc/shim/Win11运行现状与路线.md)。
 
@@ -57,6 +58,7 @@
 
 **最简单：双击 [`tools\start-game.cmd`](tools/start-game.cmd)**（推荐；双击即可，无需打开 PowerShell）。
 这个 `.cmd` 是 `start-game.ps1` 的包装器：自动 `cd` 到 `tools\`、用 `-ExecutionPolicy Bypass` 调用脚本、把参数原样转发（命令行带参数示例：`tools\start-game.cmd -Screen 2560x1440`）；启动失败会保留窗口并提示日志路径，成功后提示“窗口可关闭”。
+也可以直接下载 **v1.0 便携包**（[Releases](https://github.com/ChillWhiteDid/ShiJiZhanLue-Win11-Toolkit/releases/tag/v1.0)）：解压后把游戏放进 `out\game\`，双击 `tools\start-game.cmd` 即可（包内已含两个 DLL 与文档，不含游戏本体）。
 
 ```powershell
 # 0) 把原版游戏放到 out\game\（Tgs.exe、data1.mfm、TgsUnit.ren、Mission\、Standard\、Save\、Sound\）

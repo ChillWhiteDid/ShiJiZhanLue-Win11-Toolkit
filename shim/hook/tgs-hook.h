@@ -25,7 +25,7 @@
 extern "C" {
 #endif
 
-#define TGS_HOOK_VERSION "0.1.0-M1"
+#define TGS_HOOK_VERSION "1.0"
 
 #define TGS_HOOK_OK            0
 #define TGS_HOOK_ALREADY       1
