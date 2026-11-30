@@ -3,6 +3,7 @@
 | 文件 | 用途 | 状态 |
 |---|---|---|
 | `mfm-tool.ps1` | `data1.mfm` 容器：`list` / `verify` / `extract` / `replace` | ✅ 可用（迁自 `世纪战略-Re`，2026-11-28） |
+| `ren-parse.ps1` | `TgsUnit.ren` 单位数据：`list` / `dump` / `verify` / `export-csv`（容器 / 组 / 单位 / 10 级×8 变体槽网格；格式见 `doc\editor\TgsUnit.ren-格式.md`） | ✅ 可用（P3，2026-11-30；`verify` ALL PASS：18 单位 / 350 槽） |
 | `observe-game.ps1` | 运行原版并记录窗口/对话框/退出码/事件日志/文件变化；`-AutoOk` 自动点错误框，`-Screenshot` 用 PrintWindow | ✅ 可用（P1，2026-11-28） |
 | `make-windowed-test.ps1` | 生成「强制窗口模式」只读测试副本（P1 补丁实验） | ✅ 可用（P1，2026-11-28） |
 | `hook-smoke.ps1` | P2.1 逻辑层 hook 模块（`tgs-hook.dll`）自检：启动游戏 12 s，校验目标校验 / 引擎自检 / 链式 hook / **M2 分辨率策略** / **M3 选中框补丁**/**M3b 地图栅格补丁** / 日志；`-NoHook` 反向验证 | ✅ 可用（P2.1 M1–M3b，2026-11-30） |
@@ -85,6 +86,26 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\hook-smoke.ps1 -NoHook
 > 诊断开关统一受 `TGS_DEBUG=1` 总开关约束（`TGS_TRACE_OPS`/`TGS_WATCH_MARKER`/`TGS_DEBUG_BLIT`/`TGS_HOOK_TRACE_GFX`）；正式运行不设 `TGS_DEBUG` 时不产生任何诊断日志。
 
 说明与里程碑见 [`../doc/shim/P2.1-hook模块.md`](../doc/shim/P2.1-hook模块.md)。
+## 3.2 P3 `ren-parse.ps1`（2026-11-30）
+
+> 格式规格（容器 / 槽 / 字段表 / R1–R6 未解项）见 [`../doc/editor/TgsUnit.ren-格式.md`](../doc/editor/TgsUnit.ren-格式.md)。
+
+```powershell
+# 结构自检：期望 ALL PASS（18 个单位 / 350 个填充槽）
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\ren-parse.ps1 -Action verify
+
+# 列出组 / 单位 / 变体（含记录偏移、槽填充数）
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\ren-parse.ps1 -Action list
+
+# 打印一个单位的 10 级 × 5 变体槽表 + 槽明细（字段值、PIC/PAK 路径）
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\ren-parse.ps1 -Action dump -Unit 常规步兵
+
+# 导出全部填充槽 CSV（默认 tmp\units.csv，350 行 × 94 列）
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\ren-parse.ps1 -Action export-csv
+```
+
+参数：`-Action` 必填；`-Ren` 指定文件（缺省 `$env:TGS_GAME_DIR\TgsUnit.ren` 或 `out\game\TgsUnit.ren`）；`-Unit` 供 dump；`-Out` 供 export-csv。
+
 ## 4. 约定
 
 1. **`.ps1` 必须是 UTF-8 带 BOM + LF**：PowerShell 5.1 读无 BOM 文件按 ANSI（GBK）处理，中文注释会直接引发语法错误。用编辑工具修改后**必须重新补 BOM**。

@@ -3,14 +3,14 @@
 《世纪战略》（1999 年 2D 回合制战略游戏，主程序 `Tgs.exe`）的 **Win11 运行中间层**与**数据 / 存档工具**仓库。
 目标：让原版游戏在 Windows 11 上直接跑起来（**不改 EXE、不重写引擎**），并逐步提供 `data1.mfm` / `.mis` / `.ren` / `.Tgs` 等数据的读取与修改工具。
 
-> **当前状态（2026-11-30）：P0/P1/P2 完成——原版可在 Win11 启动并进入关卡；P2.1 逻辑层 hook 模块（M1 骨架 + M2 分辨率 + M3 选中框 + M3b 地图栅格）完成；P3 数据格式、P4 编辑器未开始。**
+> **当前状态（2026-11-30）：P0/P1/P2 完成——原版可在 Win11 启动并进入关卡；P2.1 逻辑层 hook 模块（M1 骨架 + M2 分辨率 + M3 选中框 + M3b 地图栅格）完成；P3 数据格式：`TgsUnit.ren` 已完成（容器/加载器/对象映射/战斗字段/关卡记录），`.mis` / `.Tgs` 待做；P4 编辑器未开始。**
 >
-> - ✅ **P0**：静态逆向分析（[`doc/reverse/core/世纪战略-分析报告.md`](doc/reverse/core/世纪战略-分析报告.md)，v1.6；摘要见 [`doc/reverse/README.md`](doc/reverse/README.md) §0）；`data1.mfm` 容器工具 [`tools/mfm-tool.ps1`](tools/mfm-tool.ps1)（list / verify / extract / replace，本仓库已实测往返一致）。
+> - ✅ **P0**：静态逆向分析（[`doc/reverse/core/世纪战略-分析报告.md`](doc/reverse/core/世纪战略-分析报告.md)，v3.3；摘要见 [`doc/reverse/README.md`](doc/reverse/README.md) §0）；`data1.mfm` 容器工具 [`tools/mfm-tool.ps1`](tools/mfm-tool.ps1)（list / verify / extract / replace，本仓库已实测往返一致）。
 > - ✅ **P1**：见 [`doc/shim/P1-兼容性实测.md`](doc/shim/P1-兼容性实测.md)。结论：Win11 本机 `SetDisplayMode` 对 **8/16/24/32bpp 全部**返回 `DDERR_UNSUPPORTED`；原版请求 **16bpp 独占全屏**，失败后弹 `SetDisplayMode fail` 并**干净退出（退出码 0）**；**窗口模式补丁不足以绕过，中间层必需**。
 > - ✅ **P2 中间层（呈现层）**：见 [`doc/shim/P2-中间层原型.md`](doc/shim/P2-中间层原型.md)。app-local `ddraw.dll` 假 `IDirectDraw4` + 16bpp RGB555 内存面 + DIB 呈现，已可启动 → 跳片头 → 标题 → 读档 / 新游戏进关卡；列表为空、白光标、滚动花屏等已修；`Tgs.exe` 哈希不变。
 > - 🧩 **P2.1 逻辑层 hook（M1 + M2 + M3 + M3b 完成）**：见 [`doc/shim/P2.1-hook模块.md`](doc/shim/P2.1-hook模块.md)。独立 `tgs-hook.dll` 由 `ddraw.dll` 加载；目标校验 + IAT/inline/vtable 引擎 + `GetSystemMetrics` 链式 hook 实测 ALL PASS；M2 分辨率策略由逻辑层接管，16:9（1280x720/1600x900/1920x1080）与 4:3 均进关实测通过；**M3 选中框已修复**：根因是 SystemPak PAKB 的 555 变体数据损坏，启动时把 SelfFrame.pa1 加载 mode 改为 0（选 565 半）即恢复黄/红六边形，`Tgs.exe` 未改、非自绘；**M3b 地图栅格已修复**：栅格是把 `CellFrame.pa1` 平铺到六角格，同源误用损坏的 555 半（满屏红/黄条带），同样改为 mode=0 选 565 半后恢复细黑六角网格。
 > - 📦 **发布 v1.0（2026-11-30）**：[GitHub Releases](https://github.com/ChillWhiteDid/ShiJiZhanLue-Win11-Toolkit/releases/tag/v1.0) 提供便携包（两个 DLL + tools/build/doc + 空 `out\game`，**不含游戏本体**）；打包脚本 [`dist/make-release.ps1`](dist/make-release.ps1)。
-> - ⬜ **未实现**：`.mis` / `.ren` / `.Tgs` 解析（P3）、数据 / 存档修改器（P4）。
+> - ✅ **P3（`TgsUnit.ren`）完成（2026-11-30）**：容器 / 组 / 单位 / 10 级×8 变体槽网格、加载器 `FUN_00418B60`、槽查找 `FUN_004417B0`、构造 `FUN_0043E560`、槽→对象偏移总表、战斗字段（机动/燃油/弹药/射程/攻 5 域/防 5 域/HP 系数/队伍/类别/空间域/目标大类/8 战术标志）、关卡单位记录（0x118B）均已确认；HP 显示机制定名。详细见[格式规格](doc/editor/TgsUnit.ren-格式.md)、[解析工具 `tools\ren-parse.ps1`](tools/ren-parse.ps1)（`verify` ALL PASS：18 单位 / 350 槽）与报告 v3.3；剩余未解字段（无读取点/疑未使用等）逐项记录在规格 §6.17。⬜ `.mis` / `.Tgs` 解析、数据 / 存档修改器（P4）未实现。
 > - 路线见 [§5](#5-路线图)；Win11 侧现状与根因见 [`doc/shim/Win11运行现状与路线.md`](doc/shim/Win11运行现状与路线.md)。
 
 ---
@@ -19,7 +19,7 @@
 
 | 目录 | 内容 | 状态 |
 |---|---|---|
-| [`doc/reverse/`](doc/reverse/README.md) | 逆向资料：分析报告（唯一权威，v1.6）、分析结论摘要（§0）、证据样本、迁移校验记录、专题（图形初始化链） | ✅ 已迁入 |
+| [`doc/reverse/`](doc/reverse/README.md) | 逆向资料：分析报告（唯一权威，v3.3）、分析结论摘要（§0）、证据样本、迁移校验记录、专题（图形初始化链） | ✅ 已迁入 |
 | [`tools/`](tools/README.md) | `mfm-tool.ps1`（容器工具）；`observe-game.ps1`（运行观察）；`make-windowed-test.ps1`（P1 补丁副本）；`hook-smoke.ps1`（P2.1 验收）；`start-game.ps1`（部署 / 启动 / 回滚）；`res-probe.ps1`（分辨率探测）；`remove-install-junction.ps1`（安装路径联接清理） | ✅ 可用 |
 | [`doc/shim/`](doc/shim/Win11运行现状与路线.md) | P1 兼容性实测（含证据）；P2 中间层（呈现层，已可玩）；P2.1 逻辑层 hook（M1+M2+M3+M3b 完成）；Win11 不能运行原因定案（报告 §12.9） | ✅ P1 / ✅ P2 / ✅ P2.1 |
 | [`doc/editor/`](doc/editor/数据与存档修改器规划.md) | 数据 / 存档修改器的可行性排序与分阶段计划 | 📝 规划 |
@@ -42,7 +42,7 @@
 | 运行时观察 | Frida（开发期） | `Interceptor.attach`、内存读写、`File.write` 导出 | 抓绘制调用链、A/B 验证加载模式（不参与构建/运行） |
 | 硬件写断点 | 自实现 VEH + `Dr0..Dr3` | `SetThreadContext` | 定位“直接写表面内存”的代码地址（仅调试开关下启用） |
 | 逆向分析 | REA MCP：Ghidra + IDA（开发期） | Ghidra 12.1.4（主）；IDA Professional 9.4 SP1 headless（辅，`provider=ida`，专补 Ghidra 函数空洞）；objdump（MinGW binutils）做指令级核对 | 反编译 / xref / 字节取证的权威来源（不参与构建/运行） |
-| 文档 | Markdown | UTF-8 BOM；唯一权威报告 `doc/reverse/core/世纪战略-分析报告.md` v1.6；分层文档 `doc/shim/*`；证据 `doc/shim/evidence/*` | 结论分级 `[观察]` / `[推断]` / `[未知]` |
+| 文档 | Markdown | UTF-8 BOM；唯一权威报告 `doc/reverse/core/世纪战略-分析报告.md` v3.3；分层文档 `doc/shim/*`；数据格式规格 `doc/editor/TgsUnit.ren-格式.md`；证据 `doc/shim/evidence/*` | 结论分级 `[观察]` / `[推断]` / `[未知]` |
 
 > 关键运行机制：Windows 优先从**游戏目录**加载 `ddraw.dll`，所以中间层无需注册表/COM 劫持；代理在 `DllMain` 里 `LoadLibrary` 逻辑层 `tgs-hook.dll` 并调用 `TgsHook_Init()`，两层即可协同（呈现层管“画出来”，逻辑层管“游戏自己画错”）。
 
@@ -155,7 +155,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\hook-smoke.ps1 -NoHook
 | **P1** | Win11 兼容性实测 | DirectDraw 能力探针输出；定位原版启动的第一处失败调用 | ✅ 2026-11-28：`SetDisplayMode` 全模式 `DDERR_UNSUPPORTED`；第一处失败 = 独占全屏 `SetDisplayMode(桌面宽高, 16bpp)`；见 [`P1-兼容性实测.md`](doc/shim/P1-兼容性实测.md) |
 | **P2** | Win11 中间层（DirectDraw 替身，**16bpp**） | 原版启动 → 片头 → 主菜单 → 读档 / 新游戏进关卡可玩；`Tgs.exe` 哈希不变 | ✅ 2026-11-29：app-local `ddraw.dll` 中间层达成启动 → 跳片头 → 标题 → 进关卡；详见 [`P2-中间层原型.md`](doc/shim/P2-中间层原型.md) |
 | **P2.1** | 游戏逻辑层 hook 模块（注入/hook 架构） | 目标校验 + hook 引擎自检 + 示范链式 hook 全 PASS；游戏行为不变；`tools\hook-smoke.ps1` 可复现 | ✅ M1 完成（2026-11-29）；✅ M2 分辨率（16:9/4:3 实测）；✅ M3 选中框（PAKB 555 变体损坏 → 启动时选 565 半）；✅ M3b 地图栅格（CellFrame 同源修复，细黑六角网格恢复）；见 [`P2.1-hook模块.md`](doc/shim/P2.1-hook模块.md) |
-| **P3** | 数据格式与工具 | `.pa1`(PAKB) / `.ren` / `.mis` / `.Tgs` 各有字段表 + 解析脚本 + 无损往返 | ⬜ 未开始 |
+| **P3** | 数据格式与工具 | `.pa1`(PAKB) / `.ren` / `.mis` / `.Tgs` 各有字段表 + 解析脚本 + 无损往返 | ✅ 2026-11-30（`TgsUnit.ren`）：容器 / 加载器 / 对象映射 / 战斗字段 / 关卡单位记录已解；字段表见 [`TgsUnit.ren-格式.md`](doc/editor/TgsUnit.ren-格式.md)（§6.16 分类表、§6.17 未解清单）；`tools\ren-parse.ps1` 四动作 ALL PASS（18 单位 / 350 槽）；HP 定名、R7 结案；⬜ `.mis` / `.Tgs` 未开始 |
 | **P4** | 数据 / 存档修改器 | 读改写出原版可接受的文件（存档需先确认校验和结论）；写盘全流程可回滚 | ⬜ 未开始 |
 
 **不做**：不重写游戏引擎、不逐函数还原源码、不做 Win9x 兼容、不打包 / 分发游戏本体。
@@ -169,12 +169,12 @@ ShiJiZhanLue-Win11-Toolkit\
 ├─ doc\
 │  ├─ reverse\                  逆向资料（见其 README）
 │  │  ├─ README.md              分析结论摘要 / 迁移清单 / SHA-256 / 校验记录
-│  │  ├─ core\                  唯一权威分析报告（v1.6，含附录 B Win11 实测、§12.9 根因定案）
+│  │  ├─ core\                  唯一权威分析报告（v3.3，含附录 B Win11 实测、§12.9 根因定案、§4.4 单位数据格式与字段验证）
 │  │  ├─ topics\                专题报告（图形初始化链）
 │  │  └─ evidence\              data1.mfm 成员清单 CSV + Cursor.bmp 样本
 │  ├─ shim\                     P1 兼容性实测（+ evidence\）、P2 中间层（呈现层）、P2.1 逻辑层 hook（M1–M3b）、中间层路线
-│  └─ editor\                   数据 / 存档修改器规划
-├─ tools\                       mfm-tool / observe-game / make-windowed-test / hook-smoke / start-game（.cmd 双击包装器 + .ps1）/ res-probe / remove-install-junction
+│  └─ editor\                   数据 / 存档修改器规划 + `TgsUnit.ren` 格式规格（P3）
+├─ tools\                       mfm-tool / ren-parse / observe-game / make-windowed-test / hook-smoke / start-game（.cmd 双击包装器 + .ps1）/ res-probe / remove-install-junction
 ├─ shim\                        中间层（probe\probe.c ✅ P1；proxy\ddraw-proxy.c ✅ P2；hook\*.c ✅ P2.1 M1–M3b）
 ├─ editor\                      编辑器工程（预留，P4）
 ├─ build\                       构建脚本（build-probe.bat ✅；build-proxy.bat ✅；build-hook.bat ✅）
@@ -191,7 +191,7 @@ ShiJiZhanLue-Win11-Toolkit\
 | `tools\` | 容器 / 启动 / 验收 / 观察 / 分辨率探测等 PowerShell 工具 |
 | `doc\reverse\` | 逆向权威资料（报告 + 专题 + 证据样本） |
 | `doc\shim\` | 中间层与逻辑层 hook 的实现记录、实测证据、路线 |
-| `doc\editor\` | 数据 / 存档修改器规划（P4） |
+| `doc\editor\` | 数据 / 存档修改器规划（P4）+ `TgsUnit.ren` 格式规格（P3） |
 | `editor\` | 编辑器工程（预留，P4） |
 | `dist\` | 便携包与发布脚本（预留） |
 | `out\` | 本地运行目录：游戏副本 + 可再生成的运行产物 |
