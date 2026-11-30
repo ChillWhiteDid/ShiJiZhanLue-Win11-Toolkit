@@ -25,7 +25,7 @@
 param(
   [int]$W = 1920,
   [int]$H = 1080,
-  [string]$OutDir = 'C:\Users\songw\Documents\Repository\REA\世纪战略\ShiJiZhanLue-Win11-Toolkit\out\p1\m2m3\res16x9',
+  [string]$OutDir = '',
   [int]$SampleSec = 5
 )
 $ErrorActionPreference = 'Stop'
@@ -74,8 +74,10 @@ public class R16 {
 "@ -ReferencedAssemblies System.Drawing
 [void][R16]::SetThreadDpiAwarenessContext([IntPtr](-4))
 
-$game = 'C:\TgsFinal'
-if (-not (Test-Path (Join-Path $game 'Tgs.exe'))) { $game = 'C:\Users\songw\Documents\Repository\REA\世纪战略\ShiJiZhanLue-Win11-Toolkit\out\game' }
+$repoRoot = Split-Path -Parent $PSScriptRoot
+if (-not $OutDir) { $OutDir = Join-Path $repoRoot 'out\p1\m2m3\res16x9' }
+$game = if ($env:TGS_GAME_DIR) { $env:TGS_GAME_DIR } else { Join-Path $repoRoot 'out\game' }
+if (-not (Test-Path (Join-Path $game 'Tgs.exe'))) { $game = 'C:\TgsFinal' }  # 后备：游戏 user.dat 记录的安装路径
 if (-not (Test-Path $OutDir)) { New-Item -ItemType Directory -Path $OutDir -Force | Out-Null }
 $tag = "${W}x${H}"
 Get-Process -Name Tgs -ErrorAction SilentlyContinue | ForEach-Object { try { $_.Kill() } catch {} }

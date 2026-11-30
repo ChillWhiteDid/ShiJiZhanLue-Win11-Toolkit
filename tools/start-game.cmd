@@ -37,5 +37,5 @@ if not "%RC%"=="0" (
 )
 
 echo.
-echo Game launched. This window can be closed.
+echo Script finished successfully (exit code 0). This window can be closed.
 exit /b 0

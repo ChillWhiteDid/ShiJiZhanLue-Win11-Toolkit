@@ -11,7 +11,7 @@
 
 - 本机 Win11 上 `IDirectDraw::SetDisplayMode` 对 8/16/24/32bpp **全部**返回 `DDERR_UNSUPPORTED`；
 - 原版请求 **16bpp 独占全屏**（宽高 = `GetSystemMetrics`），失败后弹 `SetDisplayMode fail` 并退出码 0；
-- 因此中间层必须按 **16bpp** 设计（不是《水浒传》的 8bpp 调色板方案）。
+- 因此中间层必须按 **16bpp** 设计（不是 8bpp 调色板方案）。
 
 构建与方案：
 
@@ -19,4 +19,4 @@
 - 现状与验收：[`doc/shim/P2-中间层原型.md`](../doc/shim/P2-中间层原型.md)（呈现层）、[`doc/shim/P2.1-hook模块.md`](../doc/shim/P2.1-hook模块.md)（逻辑层）
 - 方案 / 路线：[`doc/shim/Win11运行现状与路线.md`](../doc/shim/Win11运行现状与路线.md)
 - 静态调用链：[`doc/reverse/topics/世纪战略-图形初始化链.md`](../doc/reverse/topics/世纪战略-图形初始化链.md)
-- 参考实现（同机已验证）：`..\..\..\ShuiHu\ShuiHu-Win11-Layer\shim\`
+- 实现为通用 app-local DirectDraw 代理，不依赖本仓库之外的代码

@@ -6,10 +6,13 @@
 | `observe-game.ps1` | 运行原版并记录窗口/对话框/退出码/事件日志/文件变化；`-AutoOk` 自动点错误框，`-Screenshot` 用 PrintWindow | ✅ 可用（P1，2026-11-28） |
 | `make-windowed-test.ps1` | 生成「强制窗口模式」只读测试副本（P1 补丁实验） | ✅ 可用（P1，2026-11-28） |
 | `hook-smoke.ps1` | P2.1 逻辑层 hook 模块（`tgs-hook.dll`）自检：启动游戏 12 s，校验目标校验 / 引擎自检 / 链式 hook / **M2 分辨率策略** / **M3 选中框补丁**/**M3b 地图栅格补丁** / 日志；`-NoHook` 反向验证 | ✅ 可用（P2.1 M1–M3b，2026-11-30） |
+| `start-game.cmd` | 双击包装器：`cd` 到 `tools\`，用 `-ExecutionPolicy Bypass` 调用 `start-game.ps1`，参数原样转发；失败保留窗口并提示日志路径 | ✅ 可用（2026-11-30） |
 | `start-game.ps1` | 部署 `ddraw.dll` + `tgs-hook.dll` 并启动游戏（**默认 `-Screen 1920x1080`**、**默认不跳过片头**；`-SkipIntro` 跳过片头（调试用）、`-Screen`/`-Seconds`/`-Screenshot`/`-DeployOnly`/`-NoHook`/`-Restore`；`-DebugBlit` 自动打开 `TGS_DEBUG=1`）。会按 `user.dat` 记录的安装路径自动建 `C:\TgsFinal` 联接，并在**游戏退出后自动移除**（`-KeepJunction` 保留；该联接**非必需**，A/B 见 `doc\shim\evidence\P2-junction-ab.txt`） | ✅ 可用（P2/P2.1，2026-11-30） |
 | `res-probe.ps1` | 分辨率探测：`TGS_RES` 强制 W×H → 自动进关 → 滚动采样帧率/CPU/内存/截图，输出 JSON 一行；用于 16:9 上限研究 | ✅ 可用（2026-11-30） |
 
 ## 1. `mfm-tool.ps1` 用法
+
+> 本节原在仓库根 `README.md` 的「data1.mfm 容器工具」小节，2026-11-30 移入本文件（完整用法、实测与参数说明都在本节）。
 
 ```powershell
 # 列出成员（可同时导出 CSV）
@@ -31,6 +34,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\mfm-tool.ps1 -Action r
 
 参数：`-Action` 必填；`-Mfm` 容器路径（默认 `.\data1.mfm`）；`-Path` 容器内路径（如 `/SystemPak/Cursor.pak`）；`-File` extract 输出 / replace 输入；`-Out` replace 输出的新容器；`-Csv` list 导出清单。
 `extract` / `replace` 的相对路径按**当前工作目录**解析，建议先 `cd out\tmp`（或 `out\mfm`）再执行。
+前置：原版游戏放在 `out\game\`（含 `data1.mfm` 等，玩家自备、不入库）；`verify` 成功时输出 `VERDICT: OK（files 658, sum(len) 56321686）`。
 
 ## 2. 迁移后实测（2026-11-28）
 
@@ -62,7 +66,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\observe-game.ps1 -Seco
 ```
 
 实测结论与证据见 [`../doc/shim/P1-兼容性实测.md`](../doc/shim/P1-兼容性实测.md)。
-注意：本机 `CopyFromScreen` 截图会挂起（ShuiHu 经验同样如此），证据默认用窗口文本 + 退出码。
+注意：本机 `CopyFromScreen` 截图会挂起（实测），证据默认用窗口文本 + 退出码。
 
 ## 3.1 P2.1 hook 模块自检（2026-11-29；M2/M3 断言 2026-11-30 加入）
 

@@ -5,7 +5,7 @@
 计划：
 
 - 技术栈：**.NET Framework 4.8 + WPF**（待拍板；Win10 1903+ / Win11 自带 4.8，用户零安装）；
-- 解决方案 `TgsEdit.sln`，四个工程（参考同机《水浒传》编辑器）：
+- 解决方案 `TgsEdit.sln`，四个工程（分层设计）：
   - `src\TgsEdit.Core` —— 数据层（`.mfm` / `.pak` / `.ren` / `.mis` / `.Tgs` 解析与写盘；无 UI 依赖）；
   - `src\TgsEdit.Cli` —— 命令行（可脚本化，兼回归 golden 生成器）；
   - `src\TgsEdit.App` —— WPF 界面；

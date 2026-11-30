@@ -3,7 +3,7 @@
  *
  * 路线（已实测确认）：
  *   Tgs.exe 的 DDRAW.dll 导入表只有 DirectDrawCreate（直接导入，非 COM CoCreateInstance），
- *   所以《水浒传》那种 HKCU CLSID\DirectDraw\InprocServer32 的 COM 劫持对本作无效；
+ *   所以 COM 层 HKCU CLSID\DirectDraw\InprocServer32 劫持对本作无效（本作直接导入 DirectDrawCreate）；
  *   把本 DLL 命名为 ddraw.dll 放到游戏目录（app-local）即可被优先加载（阶段 1 已验证）。
  *
  * 本文件（阶段 3）：不转发系统 ddraw，直接返回自造的 IDirectDraw4 / 表面 / clipper / palette。

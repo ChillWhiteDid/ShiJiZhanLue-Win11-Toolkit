@@ -3,7 +3,7 @@ rem ============================================================
 rem  build-probe.bat - build shim\probe\probe.exe (MinGW i686)
 rem  Keep this file PURE ASCII (cmd parses GBK trail bytes).
 rem  TMP/TEMP redirected into out\tmp (default %TEMP% not writable).
-rem  gcc lookup: TGS_GCC -> PATH -> ..\..\tools\mingw\mingw32\bin
+rem  gcc lookup: TGS_GCC -> PATH (must be i686 / 32-bit target)
 rem ============================================================
 setlocal
 set "ROOT=%~dp0.."
@@ -12,7 +12,7 @@ if defined TGS_GCC set "GCC=%TGS_GCC%"
 if not defined GCC (
   for %%I in (gcc.exe) do if not "%%~$PATH:I"=="" set "GCC=%%~$PATH:I"
 )
-if not defined GCC if exist "%ROOT%\..\..\tools\mingw\mingw32\bin\gcc.exe" set "GCC=%ROOT%\..\..\tools\mingw\mingw32\bin\gcc.exe"
+rem  (no legacy toolchain fallback: set TGS_GCC or put i686 gcc.exe on PATH)
 set "TMP=%ROOT%\out\tmp"
 set "TEMP=%TMP%"
 if not exist "%TMP%" mkdir "%TMP%"

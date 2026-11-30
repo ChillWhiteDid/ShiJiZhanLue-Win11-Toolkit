@@ -2,7 +2,7 @@
 #  observe-game.ps1 - 运行原版游戏并记录窗口/退出码/事件日志（P1/P2 观察用）
 #
 #  安全约束：
-#   - 只用 PrintWindow 截图（本机 CopyFromScreen 会挂起，见 ShuiHu 经验）；
+#   - 只用 PrintWindow 截图（本机 CopyFromScreen 会挂起，实测）；
 #     默认 -Screenshot 关闭，需要时显式开启。
 #   - 默认运行满 -Seconds 秒后 Kill；-KeepAlive 则不 Kill（留给人工看）。
 #   - 不改注册表、不改游戏文件；运行前后记录游戏目录文件清单，便于 diff。
