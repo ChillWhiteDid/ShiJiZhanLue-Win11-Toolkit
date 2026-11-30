@@ -12,8 +12,10 @@
   参数：
     -GameDir    游戏目录（含 Tgs.exe）。缺省按 TGS_GAME_DIR 环境变量 / 本仓库 out\game。
     -Dll        代理 DLL 路径，缺省本仓库 bin\ddraw.dll。
-    -Screen     强制游戏使用的逻辑分辨率，格式 WxH。默认 1024x768（与 Win98 侧对比后采用）。
-                16:9 可用 1280x720 / 1600x900 / 1920x1080（分辨率越高软件渲染越吃 CPU）。
+    -Screen     强制游戏使用的逻辑分辨率，格式 WxH。**默认 1920x1080**（16:9，1:1 像素、UI 清晰）。
+                其它可用值：1280x720 / 1600x900 / 2560x1440；4:3 可用 1024x768 / 1280x960。
+                上限受桌面窗口尺寸限制（本机实测完整可见最大 3360x1890，详见
+                doc\shim\P2.1-hook模块.md §10.4 与 doc\shim\evidence\res16x9-matrix.txt）。
     -Scale      画面放大倍数（整数，默认 1=不放大；0=自动，按桌面取最大整数倍，最多 3）。
                 游戏内部仍按 -Screen 的逻辑分辨率渲染，代理把窗口放大并把鼠标坐标反向换算。
     -Border     是否给游戏窗口加标题栏/边框（默认 true；-Border:$false 恢复无边框）。
@@ -41,7 +43,7 @@
 param(
     [string]$GameDir = '',
     [string]$Dll = '',
-    [string]$Screen = '1024x768',
+    [string]$Screen = '1920x1080',
     [int]$Scale = 1,
     [bool]$Border = $true,
     [bool]$Center = $true,

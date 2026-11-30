@@ -76,10 +76,11 @@ sum(所有成员长度)    == 文件大小 − dataStart（56,321,686 = 56,337,3
 
 ```powershell
 # 0) 把原版游戏放到 out\game\（Tgs.exe、data1.mfm、TgsUnit.ren、Mission\、Standard\、Save\、Sound\）
-# 1) 部署中间层并启动（自动备份旧 ddraw.dll；不改 Tgs.exe）
+# 1) 部署中间层并启动（默认 1920x1080 16:9；自动备份旧 ddraw.dll；不改 Tgs.exe）
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\start-game.ps1
-# 2) 16:9 / 其它分辨率（逻辑分辨率 = 窗口分辨率）
-powershell -NoProfile -ExecutionPolicy Bypass -File tools\start-game.ps1 -Screen 1920x1080
+# 2) 其它分辨率（逻辑分辨率 = 窗口分辨率）
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\start-game.ps1 -Screen 2560x1440
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\start-game.ps1 -Screen 1024x768
 # 3) 只部署不启动 / 移除中间层恢复原状
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\start-game.ps1 -DeployOnly
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\start-game.ps1 -Restore
@@ -87,6 +88,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\start-game.ps1 -Restor
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\hook-smoke.ps1 -Force
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\hook-smoke.ps1 -NoHook -Force
 ```
+
+> **分辨率**：默认 **1920×1080**（16:9，1:1 像素、UI 清晰）。16:9 上限受桌面窗口尺寸限制：
+> 本机（3838×1920 桌面）完整可见最大 3360×1890，更大尺寸会被 Windows 裁剪导致画面错位；
+> 实测矩阵见 [`doc/shim/evidence/res16x9-matrix.txt`](doc/shim/evidence/res16x9-matrix.txt)。
 
 ### 5.1 `data1.mfm` 容器工具
 
