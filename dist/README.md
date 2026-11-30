@@ -24,9 +24,11 @@ ShiJiZhanLue-Win11-Toolkit-vX.Y\
 ├─ build\                             三个构建脚本（可选：自己重新编译时需要 i686 gcc）
 ├─ doc\                               逆向与中间层文档
 ├─ out\game\PUT-GAME-FILES-HERE.txt   空目录占位：用户把原版游戏放这里
-├─ README.md / LICENSE
-└─ 使用说明.txt
+├─ LICENSE
+└─ 使用说明.txt（玩家向）
 ```
+
+> 包内**不放仓库 README**（README 面向开发/仓库访客，含构建与路线图；玩家只需要 `使用说明.txt`）；MIT 许可随附 `LICENSE` 即可。
 
 **不打包**：游戏本体（`Tgs.exe` / `data1.mfm` / `*.avi` / `Save` 等）、音乐、`out\logs` / `out\tmp` 等运行产物（第三方版权 + 体积）。
 

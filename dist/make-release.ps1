@@ -9,8 +9,8 @@
     - 已用 build\build-proxy.bat / build\build-hook.bat 构建出 bin\ddraw.dll、bin\tgs-hook.dll；
     - 版本号须与源码内 TGS_PROXY_VERSION / TGS_HOOK_VERSION、git tag、GitHub Release 标题一致。
 
-  包内容（不含游戏本体）：
-    bin\ddraw.dll、bin\tgs-hook.dll、tools\*、build\*、doc\*、README.md、LICENSE、
+  包内容（不含游戏本体；不放仓库 README，项目说明见 GitHub 页面）：
+    bin\ddraw.dll、bin\tgs-hook.dll、tools\*、build\*、doc\*、LICENSE、
     使用说明.txt、out\game\（空目录，仅占位文件）
 #>
 param(
@@ -65,7 +65,6 @@ Set-Content -LiteralPath (Join-Path $gameDir 'PUT-GAME-FILES-HERE.txt') -Encodin
     '然后回到包根目录，双击 tools\start-game.cmd 启动。',
     '游戏本体版权归原权利方所有，本发布包不包含这些文件。'
 )
-Copy-Item -LiteralPath (Check-File 'README.md') -Destination (Join-Path $stage 'README.md') -Force
 Copy-Item -LiteralPath (Check-File 'LICENSE') -Destination (Join-Path $stage 'LICENSE') -Force
 
 $readme = @"
@@ -79,7 +78,8 @@ $readme = @"
    tools\start-game.cmd -Restore              还原游戏目录（移除中间层 DLL）
    tools\hook-smoke.ps1 -Force                自检（需 PowerShell；断言 ALL PASS）
 4. 需要重新构建时：安装 MinGW-w64 i686 gcc，设 TGS_GCC 或加入 PATH，运行 build\build-proxy.bat / build\build-hook.bat。
-5. 文档：README.md、doc\shim\、doc\reverse\；游戏本体版权归原权利方所有，本包不包含、不再分发。
+5. 文档：doc\shim\（中间层实现与验收）、doc\reverse\（逆向分析报告）；项目说明与源码见 GitHub 仓库页面。
+6. 游戏本体版权归原权利方所有，本包不包含、不再分发。
 "@
 Set-Content -LiteralPath (Join-Path $stage '使用说明.txt') -Encoding UTF8 -Value $readme
 
