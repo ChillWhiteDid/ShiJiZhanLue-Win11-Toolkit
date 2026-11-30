@@ -1,0 +1,84 @@
+﻿# M3b 地图栅格修复 —— 证据与验收（2026-11-30，完成）
+
+结论档：同 M3（选中框）同源。**地图栅格 = 把 `SystemPak\CellFrame.pa1` 平铺到全部六角格**；
+本机 555 呈现管线下游戏选中了 CellFrame 双变体 PAKB 中**损坏的 555 半**（解码为整行
+`0x7C00` 红条），平铺后即满屏红/黄条带。修复 = 启动时把 CellFrame 加载调用传给 loader 的
+mode 参数置 0（选 565 半），不改 `Tgs.exe`、不自绘、不改中间层像素格式。
+
+## 1. 现象 [观察]
+
+进关 → 左上「世纪战略」按钮（或 ESC）打开设置 → 地图栅格 关→开 → 地图出现**满屏红色横线
++ 黄底黑竖虚线带**，每 53 行重复（红行 y=104,107,111,132,157,160,164,185,210,…）。
+Win98 对照为细黑六角网格，六角格约 63×70 px。修复前截图：`M3b-grid-before.png`。
+
+## 2. 定位链 [观察]
+
+1. **排除 GDI 线段**：`TGS_DEBUG=1 + TGS_HOOK_TRACE_GFX=1` 下切换栅格期间无
+   Polyline/Polygon/BitBlt/StretchBlt/PatBlt/FillRect 调用（只有对话框文字/边框）。
+2. **排除低 bpp 表面**：`CreateSurface` 全部 `bpp=0`（继承显示模式），实际表面全 16bpp。
+3. **排除 Blt 平铺精灵**：切换期间 `Surface::Blt` 仅 2 次（640x24、384x96 UI 条）。
+4. **硬件写断点**（`TGS_DEBUG=1 TGS_WATCH_MARKER=2 TGS_WATCH_PIXEL=689,104`，像素落在红行上）：
+
+   ```
+   WATCH hit#941 eip=00422181 wx=7C00 edx=09991D62 ecx=063753E4 ebx=00007C00 eax=00000017 ... (COLOR)
+   WATCH SPRITE obj=005EFFC8
+     obj[0]=00000000 obj[1]=0000003F obj[2]=00000046 obj[3]=00000001
+     obj[4]=06413B14 obj[5]=06415010 rowTable=06413B38 obj[7]=00000000
+     rowtab[0]=00000000 rowtab[1]=00000008 rowtab[2]=0000001A rowtab[3]=0000002C
+   ```
+
+   `0x422181` 在 `FUN_00422094` 内（PAKB 行解码/精灵 blit 的 16bpp 像素拷贝内循环）；
+   命中处 `ecx`=源像素指针、`ebx=0x7C00`（纯红）。由 `sp[4]`（函数入口 `MOV [ESP+0x10],ECX`）
+   取到精灵对象 `0x5EFFC8`，字段 `w=63 h=70`、行偏移表 `[0,8,0x1A,0x2C]`。
+5. **精灵对象归属**：`FUN_0043CD70` 是 SystemPak/TerrainPak 统一加载函数；其对
+   `SystemPak\CellFrame.pa1` 的加载调用点 VA `0x43CF51`、实例正是 `0x5EFFC8`
+   （同一函数内 SelfFrame 加载点 = M3 已修的 `VA 0x43CF56`）。
+   站点→资源名对照（按反汇编 push 的文件名串解析）：
+
+   | 序号 | 调用 VA | 资源 |
+   |---|---|---|
+   | 1 | 0x43CF51 | `SystemPak\CellFrame.pa1`（对象 0x5EFFC8）← 本次修复 |
+   | 2 | 0x43CF6B | `SystemPak\SelfFrame.pa1`（对象 0x5EE7A8）← M3 已修 |
+   | 3 | 0x43CF86 | `SystemPak\RouteRed.pa1` |
+   | 4 | 0x43CFA1 | `SystemPak\RouteGreen.pa1` |
+   | 5..21 | … | number/Flag2 + TerrainPak 17 个 |
+
+6. **旁证**：`M3-pakdec-sheet.png` 的 PAKB 逐行解码对照已记录
+   “CellFrame 565 半 = 黑色六边形”（正是地图栅格应有的样子），555 半为横条损坏数据。
+
+## 3. 修复 [实现]
+
+`shim\proxy\ddraw-proxy.c` 补丁表 `k_self565_sites` 增加第 2 个站点：
+
+| 站点 | RVA | 原字节 | 补丁字节 | 含义 |
+|---|---|---|---|---|
+| SelfFrame（M3） | `0x3CF56` | `A1 C4 82 45 00` | `31 C0 90 90 90 90` | `mov eax,[0x4582C4]` → `xor eax,eax`（mode=0） |
+| CellFrame（M3b） | `0x3CF33` | `8B 15 C4 82 45 00` | `31 D2 90 90 90 90` | `mov edx,[0x4582C4]` → `xor edx,edx`（mode=0） |
+
+`0x4582C4` 是加载器按显示模式算出的 555/565 选择全局；两站点都在写前核对原字节，目标指纹
+（TimeDateStamp `0x37340BEB` + SizeOfImage `0x206000`）不匹配时安全跳过。
+`TGS_SELF_565=0` 可同时关闭 M3/M3b 做对比。
+
+## 4. 验收 [观察]
+
+- 栅格开：`M3b-grid-after.png` —— 细黑六角网格覆盖全图，六角格 ~63×70，与 Win98 一致。
+- 再关栅格：`M3b-grid-off.png` —— 恢复干净地图（无残留条带）。
+- 修复前对照：`M3b-grid-before.png` —— 满屏红/黄条带。
+- 代理日志（每次启动）：`M3: SystemPak 565 变体补丁已应用 2/2 处（SelfFrame/CellFrame）`。
+- `tools\hook-smoke.ps1` ALL PASS（含 `M3: 目标识别`、`M3: SystemPak 565 变体补丁已应用 2/2`）。
+- `Tgs.exe` SHA-256 `79A7603788438D8AABCF3E1922F319EA00A1D86E80F077DCCFB346A3822B309F` 不变。
+
+## 5. 复现/回归命令
+
+```powershell
+# 建代理后正常启动（补丁默认开启）
+build\build-proxy.bat
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\hook-smoke.ps1 -Force
+
+# 进关 → 左上「世纪战略」→ 点「地图栅格」→ ESC 关面板 → 截图（自动化脚本在 out\tmp，未入库）
+```
+
+## 6. 遗留 [未知]
+
+- `RouteRed`/`RouteGreen`（行军路线覆盖层）仍走原 555 变体；本作里另有外观，未纳入 M3b 范围。
+- 未逐关/逐地图回归栅格（只在 1920×1080 第 1 关人工验收 + 640×480 复现对照）。

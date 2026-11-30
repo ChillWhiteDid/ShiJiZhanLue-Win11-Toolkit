@@ -5,7 +5,7 @@
 | `mfm-tool.ps1` | `data1.mfm` 容器：`list` / `verify` / `extract` / `replace` | ✅ 可用（迁自 `世纪战略-Re`，2026-11-28） |
 | `observe-game.ps1` | 运行原版并记录窗口/对话框/退出码/事件日志/文件变化；`-AutoOk` 自动点错误框，`-Screenshot` 用 PrintWindow | ✅ 可用（P1，2026-11-28） |
 | `make-windowed-test.ps1` | 生成「强制窗口模式」只读测试副本（P1 补丁实验） | ✅ 可用（P1，2026-11-28） |
-| `hook-smoke.ps1` | P2.1 逻辑层 hook 模块（`tgs-hook.dll`）自检：启动游戏 12 s，校验目标校验 / 引擎自检 / 链式 hook / **M2 分辨率策略** / **M3 选中框补丁** / 日志；`-NoHook` 反向验证 | ✅ 可用（P2.1 M1–M3，2026-11-30） |
+| `hook-smoke.ps1` | P2.1 逻辑层 hook 模块（`tgs-hook.dll`）自检：启动游戏 12 s，校验目标校验 / 引擎自检 / 链式 hook / **M2 分辨率策略** / **M3 选中框补丁**/**M3b 地图栅格补丁** / 日志；`-NoHook` 反向验证 | ✅ 可用（P2.1 M1–M3b，2026-11-30） |
 | `start-game.ps1` | 部署 `ddraw.dll` + `tgs-hook.dll` 并启动游戏（**默认 `-Screen 1920x1080`**、**默认不跳过片头**；`-SkipIntro` 跳过片头（调试用）、`-Screen`/`-Seconds`/`-Screenshot`/`-DeployOnly`/`-NoHook`/`-Restore`；`-DebugBlit` 自动打开 `TGS_DEBUG=1`） | ✅ 可用（P2/P2.1，2026-11-30） |
 | `res-probe.ps1` | 分辨率探测：`TGS_RES` 强制 W×H → 自动进关 → 滚动采样帧率/CPU/内存/截图，输出 JSON 一行；用于 16:9 上限研究 | ✅ 可用（2026-11-30） |
 
@@ -71,7 +71,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\observe-game.ps1 -Seco
 build\build-hook.bat
 
 # 正向验收：加载 tgs-hook.dll，检查目标校验/引擎自检/GetSystemMetrics 链式 hook/
-#           M2 分辨率策略/M3 选中框补丁（ALL PASS，exit 0）
+#           M2 分辨率策略/M3 选中框/M3b 地图栅格补丁（ALL PASS，exit 0）
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\hook-smoke.ps1 -Force
 
 # 反向验收：TGS_HOOK=0 禁用逻辑层模块，游戏仍存活、无 hook 日志（ALL PASS，exit 0）

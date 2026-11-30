@@ -8,7 +8,7 @@
 > - ✅ **P0**：静态逆向分析（[`doc/reverse/core/世纪战略-分析报告.md`](doc/reverse/core/世纪战略-分析报告.md)，v1.5）；`data1.mfm` 容器工具 [`tools/mfm-tool.ps1`](tools/mfm-tool.ps1)（list / verify / extract / replace，本仓库已实测往返一致）。
 > - ✅ **P1**：见 [`doc/shim/P1-兼容性实测.md`](doc/shim/P1-兼容性实测.md)。结论：Win11 本机 `SetDisplayMode` 对 **8/16/24/32bpp 全部**返回 `DDERR_UNSUPPORTED`；原版请求 **16bpp 独占全屏**，失败后弹 `SetDisplayMode fail` 并**干净退出（退出码 0）**；**窗口模式补丁不足以绕过，中间层必需**。
 > - ✅ **P2 中间层（呈现层）**：见 [`doc/shim/P2-中间层原型.md`](doc/shim/P2-中间层原型.md)。app-local `ddraw.dll` 假 `IDirectDraw4` + 16bpp RGB555 内存面 + DIB 呈现，已可启动 → 跳片头 → 标题 → 读档 / 新游戏进关卡；列表为空、白光标、滚动花屏等已修；`Tgs.exe` 哈希不变。
-> - 🧩 **P2.1 逻辑层 hook（M1 + M2 + M3 完成）**：见 [`doc/shim/P2.1-hook模块.md`](doc/shim/P2.1-hook模块.md)。独立 `tgs-hook.dll` 由 `ddraw.dll` 加载；目标校验 + IAT/inline/vtable 引擎 + `GetSystemMetrics` 链式 hook 实测 ALL PASS；M2 分辨率策略由逻辑层接管，16:9（1280x720/1600x900/1920x1080）与 4:3 均进关实测通过；**M3 选中框已修复**：根因是 SystemPak PAKB 的 555 变体数据损坏，启动时把 SelfFrame.pa1 加载 mode 改为 0（选 565 半）即恢复黄/红六边形，`Tgs.exe` 未改、非自绘。
+> - 🧩 **P2.1 逻辑层 hook（M1 + M2 + M3 + M3b 完成）**：见 [`doc/shim/P2.1-hook模块.md`](doc/shim/P2.1-hook模块.md)。独立 `tgs-hook.dll` 由 `ddraw.dll` 加载；目标校验 + IAT/inline/vtable 引擎 + `GetSystemMetrics` 链式 hook 实测 ALL PASS；M2 分辨率策略由逻辑层接管，16:9（1280x720/1600x900/1920x1080）与 4:3 均进关实测通过；**M3 选中框已修复**：根因是 SystemPak PAKB 的 555 变体数据损坏，启动时把 SelfFrame.pa1 加载 mode 改为 0（选 565 半）即恢复黄/红六边形，`Tgs.exe` 未改、非自绘。
 > - ⬜ **未实现**：`.mis` / `.ren` / `.Tgs` 解析（P3）、数据 / 存档修改器（P4）。
 > - 路线见 [§6](#6-路线图)；Win11 侧现状与根因见 [`doc/shim/Win11运行现状与路线.md`](doc/shim/Win11运行现状与路线.md)。
 
@@ -39,7 +39,7 @@ sum(所有成员长度)    == 文件大小 − dataStart（56,321,686 = 56,337,3
 |---|---|---|
 | [`doc/reverse/`](doc/reverse/README.md) | 逆向资料：分析报告（唯一权威，v1.5）、证据样本、迁移校验记录、专题（图形初始化链） | ✅ 已迁入 |
 | [`tools/`](tools/README.md) | `mfm-tool.ps1`（容器工具）；`observe-game.ps1`（运行观察）；`make-windowed-test.ps1`（P1 补丁副本） | ✅ 可用 |
-| [`doc/shim/`](doc/shim/Win11运行现状与路线.md) | P1 兼容性实测（含证据）；P2 中间层（呈现层，已可玩）；P2.1 逻辑层 hook（M1+M2+M3 完成）；Win11 不能运行原因定案（报告 §12.9） | ✅ P1 / ✅ P2 / ✅ P2.1 |
+| [`doc/shim/`](doc/shim/Win11运行现状与路线.md) | P1 兼容性实测（含证据）；P2 中间层（呈现层，已可玩）；P2.1 逻辑层 hook（M1+M2+M3+M3b 完成）；Win11 不能运行原因定案（报告 §12.9） | ✅ P1 / ✅ P2 / ✅ P2.1 |
 | [`doc/editor/`](doc/editor/数据与存档修改器规划.md) | 数据 / 存档修改器的可行性排序与分阶段计划 | 📝 规划 |
 | `shim/` `build/` | DirectDraw 探针（✅ P1）/ 假 DirectDraw 代理（✅ P2，`shim\proxy\ddraw-proxy.c`）/ 逻辑层 hook 模块（🧩 P2.1 M1，`shim\hook\*.c`）；`build-probe.bat` ✅ / `build-proxy.bat` ✅ / `build-hook.bat` ✅ | ✅ 主链路可用 |
 | `editor/` `bin/` | 编辑器工程、运行时产物（预留） | ⬜ 预留 |
@@ -141,7 +141,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\observe-game.ps1 -Seco
 | **P0** | 仓库骨架 + 逆向资料迁移 | 资料哈希与源目录一致、`mfm-tool` 往返可复现 | ✅ 2026-11-28 |
 | **P1** | Win11 兼容性实测 | DirectDraw 能力探针输出；定位原版启动的第一处失败调用 | ✅ 2026-11-28：`SetDisplayMode` 全模式 `DDERR_UNSUPPORTED`；第一处失败 = 独占全屏 `SetDisplayMode(桌面宽高, 16bpp)`；见 [`P1-兼容性实测.md`](doc/shim/P1-兼容性实测.md) |
 | **P2** | Win11 中间层（DirectDraw 替身，**16bpp**） | 原版启动 → 片头 → 主菜单 → 读档 / 新游戏进关卡可玩；`Tgs.exe` 哈希不变 | ✅ 2026-11-29：app-local `ddraw.dll` 中间层达成启动 → 跳片头 → 标题 → 进关卡；详见 [`P2-中间层原型.md`](doc/shim/P2-中间层原型.md) |
-| **P2.1** | 游戏逻辑层 hook 模块（注入/hook 架构） | 目标校验 + hook 引擎自检 + 示范链式 hook 全 PASS；游戏行为不变；`tools\hook-smoke.ps1` 可复现 | ✅ M1 完成（2026-11-29）；✅ M2 分辨率（16:9/4:3 实测）；✅ M3 选中框（PAKB 555 变体损坏 → 启动时选 565 半）；见 [`P2.1-hook模块.md`](doc/shim/P2.1-hook模块.md) |
+| **P2.1** | 游戏逻辑层 hook 模块（注入/hook 架构） | 目标校验 + hook 引擎自检 + 示范链式 hook 全 PASS；游戏行为不变；`tools\hook-smoke.ps1` 可复现 | ✅ M1 完成（2026-11-29）；✅ M2 分辨率（16:9/4:3 实测）；✅ M3 选中框（PAKB 555 变体损坏 → 启动时选 565 半）；✅ M3b 地图栅格（CellFrame 同源修复，细黑六角网格恢复）；见 [`P2.1-hook模块.md`](doc/shim/P2.1-hook模块.md) |
 | **P3** | 数据格式与工具 | `.pa1`(PAKB) / `.ren` / `.mis` / `.Tgs` 各有字段表 + 解析脚本 + 无损往返 | ⬜ 未开始 |
 | **P4** | 数据 / 存档修改器 | 读改写出原版可接受的文件（存档需先确认校验和结论）；写盘全流程可回滚 | ⬜ 未开始 |
 
@@ -159,10 +159,10 @@ ShiJiZhanLue-Win11-Toolkit\
 │  │  ├─ core\                  唯一权威分析报告（v1.5，含附录 B Win11 实测、§12.9 根因定案）
 │  │  ├─ topics\                专题报告（图形初始化链）
 │  │  └─ evidence\              data1.mfm 成员清单 CSV + Cursor.bmp 样本
-│  ├─ shim\                     P1 兼容性实测（+ evidence\）、P2 中间层（呈现层）、P2.1 逻辑层 hook（M1–M3）、中间层路线
+│  ├─ shim\                     P1 兼容性实测（+ evidence\）、P2 中间层（呈现层）、P2.1 逻辑层 hook（M1–M3b）、中间层路线
 │  └─ editor\                   数据 / 存档修改器规划
 ├─ tools\                       mfm-tool / observe-game / make-windowed-test / hook-smoke / start-game
-├─ shim\                        中间层（probe\probe.c ✅ P1；proxy\ddraw-proxy.c ✅ P2；hook\*.c ✅ P2.1 M1–M3）
+├─ shim\                        中间层（probe\probe.c ✅ P1；proxy\ddraw-proxy.c ✅ P2；hook\*.c ✅ P2.1 M1–M3b）
 ├─ editor\                      编辑器工程（预留，P4）
 ├─ build\                       构建脚本（build-probe.bat ✅；build-proxy.bat ✅；build-hook.bat ✅）
 ├─ bin\                         运行时产物（ddraw.dll / tgs-hook.dll，可重建）
@@ -174,7 +174,7 @@ ShiJiZhanLue-Win11-Toolkit\
 
 | 参考仓库 | 本仓库 | 状态 |
 |---|---|---|
-| `shim\`（中间层 C 源码） | `shim\` | ✅ probe（P1）+ proxy（P2）+ hook（P2.1 M1–M3）；呈现层 / 逻辑层分层 |
+| `shim\`（中间层 C 源码） | `shim\` | ✅ probe（P1）+ proxy（P2）+ hook（P2.1 M1–M3b）；呈现层 / 逻辑层分层 |
 | `editor\`（net48 + WPF 编辑器） | `editor\` | ⬜ 预留（P4） |
 | `doc\shim\` / `doc\editor\` | 同 | ✅ P1/P2/P2.1 实测与实现；编辑器规划 |
 | `doc\reverse\{core,topics,evidence}\` | 同 | ✅ 报告 v1.5 + 专题 1 份 + 迁移证据 2 个 |

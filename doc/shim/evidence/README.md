@@ -15,7 +15,10 @@
 | `M3-hexagon-fixed.png`（图） | 194,777 | `247791B10F03DEDEFE2B9FE33BD1572506D3808AAA93341CE878AEC47BD05F09` | M3 修复后的游戏内截图：选中「第3步兵师」后单位周围为**黄外框 + 红内框六边形**（4× 最近邻放大裁切） |
 | `M3-pakdec-sheet.png`（图） | 29,853 | `9D38788DF0CC1F3F5F99728CA8B9C8910D2E36D1D3A07CAD634E2C828B3AB387` | 从 `data1.mfm` 提取 PAKB 后按行 RLE 解码的 4 联对照：SelfFrame 565 半=黄/红六边形、555 半=横条（损坏）；CellFrame 565 半=黑色六边形 |
 | `P2.1-engdebt-7-12.txt` | 4,795 | `AD1E09D535AB76EFD9BFBF0EF1B5D993F640E3CD1E57C1FB84C4D1BF34352BCA` | P2.1 工程债 7–12 清理与逐项实测证据（2026-11-30）：M3 断言、TGS_DEBUG 收敛（GFX 0 vs 165 行）、日志 UTF-8+BOM、加载时机反证与逃生门、stub 语义化、补丁表指纹化 |
-| `res16x9-matrix.txt` | 6,096 | `1308AC4A533803B82977D7E5340BC046D9927CF7F332384F43A7AD9FF398C6A7` | 16:9 分辨率上限实测（2026-11-30）：640×480→4096×2304 共 13 档的客户区/帧率/CPU/内存/截图结论；本机上限=Windows 窗口裁剪（客户区高 1911），完整可见上限 3360×1890，推荐 1920×1080 |
+| `M3b-grid-fix.txt` | 4,909 | `2AB721BE428289B15541C7AA47B116E0368A62E157740E8E2E7F1A2179C90690` | P2.1 M3b 地图栅格修复（2026-11-30，完成）：现象、排除项、硬件写断点命中 `FUN_00422094`/精灵对象 0x5EFFC8、`FUN_0043CD70` 站点→资源名对照、两站点补丁字节、验收与遗留 |
+| `M3b-grid-before.png`（图） | 987,337 | `4B56D38EF3A5C4B6F3C9269564F391DD71BD8AF4D9F3D56C29D3C0AADC9EB37B` | M3b 修复**前**：开地图栅格后满屏红/黄条带（根因=CellFrame 损坏的 555 半） |
+| `M3b-grid-after.png`（图） | 1,422,574 | `9B2BAEE5AC1513C3BC937066DEB2E410FD4944DA5122E4B7F76D92FD05401CC4` | M3b 修复**后**：细黑六角网格覆盖全图（1920×1080，第 1 关） |
+| `M3b-grid-off.png`（图） | 1,431,432 | `4CD837DE60BEEE4BB583DCC09E1F13979D4A6FFC8683988046CD2811CD3DFD87` | M3b 验收：栅格再关后恢复干净地图（无残留） || `res16x9-matrix.txt` | 6,096 | `1308AC4A533803B82977D7E5340BC046D9927CF7F332384F43A7AD9FF398C6A7` | 16:9 分辨率上限实测（2026-11-30）：640×480→4096×2304 共 13 档的客户区/帧率/CPU/内存/截图结论；本机上限=Windows 窗口裁剪（客户区高 1911），完整可见上限 3360×1890，推荐 1920×1080 |
 
 ## 复现
 
@@ -38,6 +41,11 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\hook-smoke.ps1 -NoHook
 # P2.1 M2 分辨率矩阵（需先部署中间层与 hook 模块；进关截图落 out\p1\m2m3\）
 powershell -NoProfile -ExecutionPolicy Bypass -File out\tmp\m2-res-test.ps1 -W 1280 -H 720 -Out out\p1\m2m3\m2b-1280x720.png
 ```
+
+## M3b 地图栅格（2026-11-30）
+
+开栅格的六角网格由 `SystemPak\CellFrame.pa1` 平铺；补丁让它按 565 半载入（与 M3 同源），
+证据与验收见 `M3b-grid-fix.txt`，三张对照图 `M3b-grid-before/after/off.png`。
 
 ## 约定
 

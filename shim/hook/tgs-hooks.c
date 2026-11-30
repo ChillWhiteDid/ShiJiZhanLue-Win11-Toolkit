@@ -143,6 +143,158 @@ static HDC WINAPI tr_GetDC(HWND hwnd)
     return g_real_GetDC(hwnd);
 }
 
+/* ---- 扩展追踪（M4 地图栅格定位）：覆盖 M3 时没追到的 GDI 图元 ---- */
+typedef BOOL  (WINAPI *PFN_Polyline)(HDC, const POINT *, int);
+typedef BOOL  (WINAPI *PFN_Polygon)(HDC, const POINT *, int);
+typedef BOOL  (WINAPI *PFN_BitBlt)(HDC,int,int,int,int,HDC,int,int,DWORD);
+typedef BOOL  (WINAPI *PFN_StretchBlt)(HDC,int,int,int,int,HDC,int,int,int,int,DWORD);
+typedef BOOL  (WINAPI *PFN_PatBlt)(HDC,int,int,int,int,DWORD);
+typedef int   (WINAPI *PFN_FillRect)(HDC,const RECT*,HBRUSH);
+typedef COLORREF (WINAPI *PFN_SetTextColor)(HDC,COLORREF);
+typedef COLORREF (WINAPI *PFN_SetBkColor)(HDC,COLORREF);
+typedef HGDIOBJ (WINAPI *PFN_CreateSolidBrush)(COLORREF);
+typedef HGDIOBJ (WINAPI *PFN_CreateHatchBrush)(int,COLORREF);
+typedef HGDIOBJ (WINAPI *PFN_CreatePatternBrush)(HBITMAP);
+typedef HBITMAP (WINAPI *PFN_CreateCompatibleBitmap)(HDC,int,int);
+typedef HDC   (WINAPI *PFN_CreateCompatibleDC)(HDC);
+
+static PFN_Polyline g_real_Polyline = NULL;
+static PFN_Polygon g_real_Polygon = NULL;
+static PFN_BitBlt g_real_BitBlt = NULL;
+static PFN_StretchBlt g_real_StretchBlt = NULL;
+static PFN_PatBlt g_real_PatBlt = NULL;
+static PFN_FillRect g_real_FillRect = NULL;
+static PFN_SetTextColor g_real_SetTextColor = NULL;
+static PFN_SetBkColor g_real_SetBkColor = NULL;
+static PFN_CreateSolidBrush g_real_CreateSolidBrush = NULL;
+static PFN_CreateHatchBrush g_real_CreateHatchBrush = NULL;
+static PFN_CreatePatternBrush g_real_CreatePatternBrush = NULL;
+static PFN_CreateCompatibleBitmap g_real_CreateCompatibleBitmap = NULL;
+static PFN_CreateCompatibleDC g_real_CreateCompatibleDC = NULL;
+
+static BOOL WINAPI tr_Polyline(HDC dc, const POINT *pts, int n)
+{
+    if (g_gfx_count < GFX_MAX) {
+        g_gfx_count++;
+        TgsLog("GFX Polyline(dc=%p n=%d p0=%d,%d pN=%d,%d) ret=%p", (void *)dc, n,
+               n > 0 ? pts[0].x : 0, n > 0 ? pts[0].y : 0,
+               n > 0 ? pts[n-1].x : 0, n > 0 ? pts[n-1].y : 0,
+               __builtin_return_address(0));
+    }
+    return g_real_Polyline(dc, pts, n);
+}
+static BOOL WINAPI tr_Polygon(HDC dc, const POINT *pts, int n)
+{
+    if (g_gfx_count < GFX_MAX) {
+        g_gfx_count++;
+        TgsLog("GFX Polygon(dc=%p n=%d p0=%d,%d pN=%d,%d) ret=%p", (void *)dc, n,
+               n > 0 ? pts[0].x : 0, n > 0 ? pts[0].y : 0,
+               n > 0 ? pts[n-1].x : 0, n > 0 ? pts[n-1].y : 0,
+               __builtin_return_address(0));
+    }
+    return g_real_Polygon(dc, pts, n);
+}
+static BOOL WINAPI tr_BitBlt(HDC d,int x,int y,int w,int h,HDC s,int sx,int sy,DWORD rop)
+{
+    if (g_gfx_count < GFX_MAX) {
+        g_gfx_count++;
+        TgsLog("GFX BitBlt(dst=%p %dx%d %d,%d src=%p %d,%d rop=%08lX) ret=%p",
+               (void *)d, w, h, x, y, (void *)s, sx, sy, (unsigned long)rop,
+               __builtin_return_address(0));
+    }
+    return g_real_BitBlt(d,x,y,w,h,s,sx,sy,rop);
+}
+static BOOL WINAPI tr_StretchBlt(HDC d,int x,int y,int w,int h,HDC s,int sx,int sy,int sw,int sh,DWORD rop)
+{
+    if (g_gfx_count < GFX_MAX) {
+        g_gfx_count++;
+        TgsLog("GFX StretchBlt(dst=%p %dx%d %d,%d src=%p %dx%d %d,%d rop=%08lX) ret=%p",
+               (void *)d, w, h, x, y, (void *)s, sw, sh, sx, sy, (unsigned long)rop,
+               __builtin_return_address(0));
+    }
+    return g_real_StretchBlt(d,x,y,w,h,s,sx,sy,sw,sh,rop);
+}
+static BOOL WINAPI tr_PatBlt(HDC dc,int x,int y,int w,int h,DWORD rop)
+{
+    if (g_gfx_count < GFX_MAX) {
+        g_gfx_count++;
+        TgsLog("GFX PatBlt(dc=%p %dx%d %d,%d rop=%08lX) ret=%p", (void *)dc, w, h, x, y,
+               (unsigned long)rop, __builtin_return_address(0));
+    }
+    return g_real_PatBlt(dc,x,y,w,h,rop);
+}
+static int WINAPI tr_FillRect(HDC dc, const RECT *r, HBRUSH br)
+{
+    if (g_gfx_count < GFX_MAX) {
+        g_gfx_count++;
+        TgsLog("GFX FillRect(dc=%p rect=%d,%d,%d,%d br=%p) ret=%p", (void *)dc,
+               r ? r->left : 0, r ? r->top : 0, r ? r->right : 0, r ? r->bottom : 0,
+               (void *)br, __builtin_return_address(0));
+    }
+    return g_real_FillRect(dc,r,br);
+}
+static COLORREF WINAPI tr_SetTextColor(HDC dc, COLORREF c)
+{
+    if (g_gfx_count < GFX_MAX) {
+        g_gfx_count++;
+        TgsLog("GFX SetTextColor(dc=%p color=%06lX) ret=%p", (void *)dc, (unsigned long)c,
+               __builtin_return_address(0));
+    }
+    return g_real_SetTextColor(dc,c);
+}
+static COLORREF WINAPI tr_SetBkColor(HDC dc, COLORREF c)
+{
+    if (g_gfx_count < GFX_MAX) {
+        g_gfx_count++;
+        TgsLog("GFX SetBkColor(dc=%p color=%06lX) ret=%p", (void *)dc, (unsigned long)c,
+               __builtin_return_address(0));
+    }
+    return g_real_SetBkColor(dc,c);
+}
+static HGDIOBJ WINAPI tr_CreateSolidBrush(COLORREF c)
+{
+    if (g_gfx_count < GFX_MAX) {
+        g_gfx_count++;
+        TgsLog("GFX CreateSolidBrush(color=%06lX) ret=%p", (unsigned long)c,
+               __builtin_return_address(0));
+    }
+    return g_real_CreateSolidBrush(c);
+}
+static HGDIOBJ WINAPI tr_CreateHatchBrush(int style, COLORREF c)
+{
+    if (g_gfx_count < GFX_MAX) {
+        g_gfx_count++;
+        TgsLog("GFX CreateHatchBrush(style=%d color=%06lX) ret=%p", style, (unsigned long)c,
+               __builtin_return_address(0));
+    }
+    return g_real_CreateHatchBrush(style,c);
+}
+static HGDIOBJ WINAPI tr_CreatePatternBrush(HBITMAP bm)
+{
+    if (g_gfx_count < GFX_MAX) {
+        g_gfx_count++;
+        TgsLog("GFX CreatePatternBrush(bmp=%p) ret=%p", (void *)bm, __builtin_return_address(0));
+    }
+    return g_real_CreatePatternBrush(bm);
+}
+static HBITMAP WINAPI tr_CreateCompatibleBitmap(HDC dc, int w, int h)
+{
+    if (g_gfx_count < GFX_MAX) {
+        g_gfx_count++;
+        TgsLog("GFX CreateCompatibleBitmap(dc=%p %dx%d) ret=%p", (void *)dc, w, h,
+               __builtin_return_address(0));
+    }
+    return g_real_CreateCompatibleBitmap(dc,w,h);
+}
+static HDC WINAPI tr_CreateCompatibleDC(HDC dc)
+{
+    if (g_gfx_count < GFX_MAX) {
+        g_gfx_count++;
+        TgsLog("GFX CreateCompatibleDC(dc=%p) ret=%p", (void *)dc, __builtin_return_address(0));
+    }
+    return g_real_CreateCompatibleDC(dc);
+}
+
 static void install_gfx_trace(HMODULE game)
 {
     TgsIatHook(game, "GDI32.dll", "CreatePen", (void *)tr_CreatePen, (void **)&g_real_CreatePen);
@@ -153,7 +305,23 @@ static void install_gfx_trace(HMODULE game)
     TgsIatHook(game, "GDI32.dll", "GetPixel", (void *)tr_GetPixel, (void **)&g_real_GetPixel);
     TgsIatHook(game, "GDI32.dll", "SetROP2", (void *)tr_SetROP2, (void **)&g_real_SetROP2);
     TgsIatHook(game, "USER32.dll", "GetDC", (void *)tr_GetDC, (void **)&g_real_GetDC);
+    /* 扩展图元（地图栅格定位用） */
+    TgsIatHook(game, "GDI32.dll", "Polyline", (void *)tr_Polyline, (void **)&g_real_Polyline);
+    TgsIatHook(game, "GDI32.dll", "Polygon", (void *)tr_Polygon, (void **)&g_real_Polygon);
+    TgsIatHook(game, "GDI32.dll", "BitBlt", (void *)tr_BitBlt, (void **)&g_real_BitBlt);
+    TgsIatHook(game, "GDI32.dll", "StretchBlt", (void *)tr_StretchBlt, (void **)&g_real_StretchBlt);
+    TgsIatHook(game, "GDI32.dll", "PatBlt", (void *)tr_PatBlt, (void **)&g_real_PatBlt);
+    TgsIatHook(game, "USER32.dll", "FillRect", (void *)tr_FillRect, (void **)&g_real_FillRect);
+    TgsIatHook(game, "GDI32.dll", "SetTextColor", (void *)tr_SetTextColor, (void **)&g_real_SetTextColor);
+    TgsIatHook(game, "GDI32.dll", "SetBkColor", (void *)tr_SetBkColor, (void **)&g_real_SetBkColor);
+    TgsIatHook(game, "GDI32.dll", "CreateSolidBrush", (void *)tr_CreateSolidBrush, (void **)&g_real_CreateSolidBrush);
+    TgsIatHook(game, "GDI32.dll", "CreateHatchBrush", (void *)tr_CreateHatchBrush, (void **)&g_real_CreateHatchBrush);
+    TgsIatHook(game, "GDI32.dll", "CreatePatternBrush", (void *)tr_CreatePatternBrush, (void **)&g_real_CreatePatternBrush);
+    TgsIatHook(game, "GDI32.dll", "CreateCompatibleBitmap", (void *)tr_CreateCompatibleBitmap, (void **)&g_real_CreateCompatibleBitmap);
+    TgsIatHook(game, "GDI32.dll", "CreateCompatibleDC", (void *)tr_CreateCompatibleDC, (void **)&g_real_CreateCompatibleDC);
 }
+
+/* 包装宏：把 g_gfx_count 上限检查统一到所有 tr_ 前缀函数（GFX_MAX 行） */
 
 static int (WINAPI *g_gsm_orig)(int) = NULL;
 static LONG g_gsm_calls = 0;

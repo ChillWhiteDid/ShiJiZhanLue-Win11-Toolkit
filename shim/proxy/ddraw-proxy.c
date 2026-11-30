@@ -191,6 +191,7 @@ static LONG g_watch_hits = 0;
 static void *g_watch_veh = NULL;
 static DWORD g_watch_start_tick = 0;
 static int g_watch_arm_mode = 0;          /* 2 = 预先武装模式 */
+static int g_watch_px = 725, g_watch_py = 115;   /* 预武装监控的表面像素（TGS_WATCH_PIXEL 覆盖） */
 static int g_watch_armed_n = 0;
 static void *g_watch_armed_surf[4];
 static DWORD g_watch_armed_addr[4];
@@ -216,19 +217,38 @@ static LONG CALLBACK watch_veh(EXCEPTION_POINTERS *ep)
         g_watch_hits++;
         for (i = 0; i < seen_n; i++) if (seen_eip[i] == (DWORD)(DWORD_PTR)ctx->Eip) break;
         if (i == seen_n && seen_n < 24) { seen_eip[seen_n++] = (DWORD)(DWORD_PTR)ctx->Eip; is_new = 1; }
-        pp("WATCH hit#%ld eip=%p wx=%04lX edx=%08lX ecx=%08lX ebx=%08lX eax=%08lX%s%s",
+        pp("WATCH hit#%ld eip=%p wx=%04lX edx=%08lX ecx=%08lX ebx=%08lX eax=%08lX esi=%08lX edi=%08lX ebp=%08lX%s%s",
            (long)g_watch_hits, (void *)ctx->Eip, (unsigned long)word, (unsigned long)edx,
            (unsigned long)ecx, (unsigned long)ebx, (unsigned long)eax,
+           (unsigned long)ctx->Esi, (unsigned long)ctx->Edi, (unsigned long)ctx->Ebp,
            is_new ? " (new)" : "", color_hit ? " (COLOR)" : "");
         if (is_new || color_hit) {
-            int dump = color_hit ? 96 : 24;
+            int dump = color_hit ? 24 : 24;
             sp = (DWORD *)(DWORD_PTR)ctx->Esp;
             for (i = 0; i < dump; i++) pp("  WATCH stack[%d] = %08lX", i, (unsigned long)sp[i]);
             if (color_hit) {
                 unsigned short *src = (unsigned short *)(DWORD_PTR)(ecx - 24);
                 int k;
                 pp("  WATCH COLOR src words @%p:", (void *)(DWORD_PTR)(ecx - 24));
-                for (k = 0; k < 24; k++) pp("    src[%d] = %04X", k, (unsigned)src[k]);
+                for (k = 0; k < 64; k++) pp("    src[%d] = %04X", k, (unsigned)src[k]);
+                /* 精灵对象：函数入口处 MOV [ESP+0x10], ECX -> 当前栈 sp[4] */
+                {
+                    DWORD obj = sp[4];
+                    pp("  WATCH SPRITE obj=%08lX", (unsigned long)obj);
+                    if (obj > 0x00400000 && obj < 0x80000000) {
+                        DWORD *o = (DWORD *)(DWORD_PTR)obj;
+                        DWORD rt = o[6];
+                        pp("    obj[0]=%08lX obj[1]=%08lX obj[2]=%08lX obj[3]=%08lX",
+                           (unsigned long)o[0], (unsigned long)o[1], (unsigned long)o[2], (unsigned long)o[3]);
+                        pp("    obj[4]=%08lX obj[5]=%08lX rowTable=%08lX obj[7]=%08lX",
+                           (unsigned long)o[4], (unsigned long)o[5], (unsigned long)rt, (unsigned long)o[7]);
+                        if (rt > 0x00400000 && rt < 0x80000000) {
+                            DWORD *t = (DWORD *)(DWORD_PTR)rt;
+                            pp("    rowtab[0]=%08lX rowtab[1]=%08lX rowtab[2]=%08lX rowtab[3]=%08lX",
+                               (unsigned long)t[0], (unsigned long)t[1], (unsigned long)t[2], (unsigned long)t[3]);
+                        }
+                    }
+                }
             }
             log_stack("WATCH hit");
         }
@@ -298,7 +318,7 @@ static void watch_arm_surface(void *buf, long pitch, unsigned long w, unsigned l
     if (!watch_marker_on() || g_watch_marker != 2) return;
     if (!buf || bpp != 16 || w < 900 || h < 700) return;
     for (i = 0; i < 4; i++) if (g_watch_armed_surf[i] == buf) return;
-    addr = (DWORD)(DWORD_PTR)((BYTE *)buf + 115 * pitch + 725 * 2);
+    addr = (DWORD)(DWORD_PTR)((BYTE *)buf + (long)g_watch_py * pitch + (long)g_watch_px * 2);
     for (i = 0; i < 4; i++) if (g_watch_armed_addr[i] == addr) return;
     if (!g_watch_veh) {
         g_watch_veh = (void *)AddVectoredExceptionHandler(1, watch_veh);
@@ -324,8 +344,8 @@ static void watch_arm_surface(void *buf, long pitch, unsigned long w, unsigned l
     g_watch_armed_surf[slot] = buf;
     g_watch_armed_addr[slot] = addr;
     g_watch_armed_n++;
-    pp("WATCH 预武装#%d(共%d) @%p surface=%p %lux%lu pixel=725,115",
-       slot, g_watch_armed_n, (void *)(DWORD_PTR)addr, buf, w, h);
+    pp("WATCH 预武装#%d(共%d) @%p surface=%p %lux%lu pixel=%d,%d",
+       slot, g_watch_armed_n, (void *)(DWORD_PTR)addr, buf, w, h, g_watch_px, g_watch_py);
 }
 
 static int watch_marker_on(void)
@@ -333,10 +353,22 @@ static int watch_marker_on(void)
     if (!debug_enabled()) return 0;          /* 工程债 #8：总开关关闭时不装任何硬件断点 */
     if (!g_watch_marker_read) {
         char b[8];
+        char pxy[24];
         DWORD n = GetEnvironmentVariableA("TGS_WATCH_MARKER", b, (DWORD)sizeof(b));
         g_watch_marker = 0;
         if (n == 1 && (b[0] == '1' || b[0] == '2' || b[0] == '3')) g_watch_marker = b[0] - '0';
         g_watch_arm_mode = (g_watch_marker == 2) ? 1 : 0;
+        /* 诊断扩展：TGS_WATCH_PIXEL=x,y 指定预武装(mode=2)监控的表面像素，缺省 725,115 */
+        n = GetEnvironmentVariableA("TGS_WATCH_PIXEL", pxy, (DWORD)sizeof(pxy));
+        if (n > 0 && n < (DWORD)sizeof(pxy)) {
+            int px = 0, py = 0, i = 0, ok = 0;
+            while (pxy[i] >= '0' && pxy[i] <= '9') { px = px * 10 + (pxy[i] - '0'); i++; }
+            if (pxy[i] == ',') {
+                i++;
+                while (pxy[i] >= '0' && pxy[i] <= '9') { py = py * 10 + (pxy[i] - '0'); i++; ok = 1; }
+            }
+            if (ok && px > 0 && py > 0) { g_watch_px = px; g_watch_py = py; }
+        }
         g_watch_marker_read = 1;
         g_watch_start_tick = GetTickCount();
     }
@@ -2186,9 +2218,13 @@ static HMODULE g_hookmod = NULL;
  * M3 修复内容：SystemPak 的 SelfFrame/CellFrame/RouteRed 是双变体 PAKB（565 数据在前半、
  * 555 数据在后半，加载器按显示模式二选一）。实测 SelfFrame 的 555 变体解出来是整行红色横条
  * （0x7C00），565 变体是完整的黄/红六边形；本机中间层是 555 呈现管线，游戏因此选中坏掉的
- * 555 变体。补丁把 SelfFrame 加载调用点传给 loader 的 mode 参数改成 0（= 选 565 变体），
+ * 555 变体。补丁把 SelfFrame / CellFrame 加载调用点传给 loader 的 mode 参数改成 0（= 选 565 变体），
  * 不改全局 555/565 模式标志、不改 Tgs.exe 文件；565 的黄/红位型（0xFFE0/0xF800）在 555
- * 呈现管线下正好显示为黄/红。TGS_SELF_565=0 可关闭本修复用于对比。 */
+ * 呈现管线下正好显示为黄/红。TGS_SELF_565=0 可关闭本修复用于对比。
+ *
+ * M3b 地图栅格（2026-11-30）：地图栅格是把 CellFrame.pa1 平铺到所有六角格上；它同样选中
+ * 了损坏的 555 半（整行 0x7C00 红条），地图上表现为满屏红/黄条带。第 2 个站点把 CellFrame
+ * 加载点的 mode 也改成 0（0x3CF33: 8B 15 C4 82 45 00 -> 31 D2 90 90 90 90，6 字节）。 */
 typedef struct {
     unsigned long  rva;        /* 相对主模块基址的偏移（文件 RVA；VA = ImageBase + RVA） */
     unsigned char  orig[8];    /* 写前核对的原始字节 */
@@ -2209,7 +2245,14 @@ static const patch_site k_self565_sites[] = {
     { 0x3CF56UL,
       { 0xA1, 0xC4, 0x82, 0x45, 0x00, 0x90 },
       { 0x31, 0xC0, 0x90, 0x90, 0x90, 0x90 },
-      5, "SelfFrame.pa1 加载 mode -> 0（选 PAKB 565 半）" }
+      5, "SelfFrame.pa1 加载 mode -> 0（选 PAKB 565 半）" },
+    /* 地图栅格：FUN_0043cd70 里 CellFrame 的加载点同样按全局模式取 555 半；
+       555 半解出来是整行红色横条（0x7C00），地图上平铺后即“红/黄条带”bug。
+       把该点传给 loader 的 mode 也改为 0（565 半），不改全局模式标志。 */
+    { 0x3CF33UL,
+      { 0x8B, 0x15, 0xC4, 0x82, 0x45, 0x00 },
+      { 0x31, 0xD2, 0x90, 0x90, 0x90, 0x90 },
+      6, "CellFrame.pa1 加载 mode -> 0（地图栅格，选 PAKB 565 半）" }
 };
 
 static const target_profile k_targets[] = {
@@ -2280,7 +2323,7 @@ static void patch_systempak_565(void)
         FlushInstructionCache(GetCurrentProcess(), p, tp->sites[i].len);
         done++;
     }
-    pp("M3: SystemPak 565 变体补丁已应用 %d/%d 处（仅 SelfFrame）", done, tp->count);
+    pp("M3: SystemPak 565 变体补丁已应用 %d/%d 处（SelfFrame/CellFrame）", done, tp->count);
 }
 
 static void hookmod_load(void)

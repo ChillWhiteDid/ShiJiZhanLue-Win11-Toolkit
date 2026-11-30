@@ -9,7 +9,7 @@
           3. inline patch / vtable hook 引擎自检 PASS；
           4. GetSystemMetrics 链式 hook 已叠在 ddraw 代理之上，且真实调用被接住
              （代理强制 1024x768 -> 返回 1024/768）；            ← M2
-          5. M3 选中框补丁：代理识别目标指纹并应用 SelfFrame 565 变体补丁 1/1 处  ← M3
+          5. M3/M3b 补丁：代理识别目标指纹并应用 SystemPak 565 变体补丁 2/2 处（SelfFrame 选中框 + CellFrame 地图栅格）  ← M3/M4
           6. 指定秒数内游戏进程存活（hook 不改变游戏行为）。
         加 -NoHook 时做反向验收：不加载 hook 模块、游戏仍存活、代理日志记录已禁用。
 
@@ -146,7 +146,7 @@ if (-not $NoHook) {
     Assert ($text -match 'GetSystemMetrics\(idx=1\) -> 768') '链式生效：idx=1 经代理返回 768'
     # 工程债 #7：M3 选中框补丁的自动化断言（此前只靠人工截图验收）
     Assert ($proxyNew -match 'M3: 目标识别') 'M3 补丁目标指纹识别完成（TimeDateStamp/SizeOfImage）'
-    Assert ($proxyNew -match 'M3: SystemPak 565 变体补丁已应用 1/1') 'M3 选中框补丁已应用（SelfFrame → PAKB 565 半）'
+    Assert ($proxyNew -match 'M3: SystemPak 565 变体补丁已应用 2/2') 'M3/M3b 补丁已应用（SelfFrame/CellFrame → PAKB 565 半）'
 } else {
     Assert (-not (Test-Path $hookLog)) 'NoHook：未生成 tgs-hook.log'
     $proxyNew = Read-ProxyNewLog
