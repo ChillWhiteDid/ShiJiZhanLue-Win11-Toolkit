@@ -12,7 +12,8 @@
  *
  * 加载：ddraw.dll 代理 DllMain → LoadLibrary("tgs-hook.dll") → TgsHook_Init()。
  * 构建：build\build-hook.bat → bin\tgs-hook.dll
- * 日志：<tgs-hook.dll 所在目录>\tgs-hook.log（TGS_HOOK_LOG 覆盖）。
+ * 日志：默认 <tgs-hook.dll 所在目录>\tgs-hook.log；TGS_HOOK_LOG 覆盖；设了 TGS_ARTIFACT_DIR
+ *       时写到 <TGS_ARTIFACT_DIR>\logs\tgs-hook.log（start-game/hook-smoke 默认仓库 tmp\）。
  * 开关：TGS_HOOK=0 关闭全部 hook；TGS_HOOK_DEBUG=1 详细日志。
  *
  * 安全约定：
@@ -51,12 +52,21 @@ static void log_open(void)
     if (g_log) return;
     n = GetEnvironmentVariableA("TGS_HOOK_LOG", path, (DWORD)sizeof(path));
     if (!n || n >= (DWORD)sizeof(path)) {
-        n = GetModuleFileNameA(g_self, path, MAX_PATH);
-        if (!n || n >= MAX_PATH) return;
-        {
-            char *p = strrchr(path, '\\');
-            if (!p) return;
-            strcpy(p + 1, "tgs-hook.log");
+        const char *ad = getenv("TGS_ARTIFACT_DIR");   /* 统一产物目录：<TGS_ARTIFACT_DIR>\logs\tgs-hook.log */
+        if (ad && ad[0]) {
+            char dir[MAX_PATH];
+            CreateDirectoryA(ad, NULL);
+            sprintf(dir, "%s\\logs", ad);
+            CreateDirectoryA(dir, NULL);
+            sprintf(path, "%s\\tgs-hook.log", dir);
+        } else {
+            n = GetModuleFileNameA(g_self, path, MAX_PATH);
+            if (!n || n >= MAX_PATH) return;
+            {
+                char *p = strrchr(path, '\\');
+                if (!p) return;
+                strcpy(p + 1, "tgs-hook.log");
+            }
         }
     }
     g_log = fopen(path, "a");

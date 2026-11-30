@@ -12,7 +12,8 @@
  * 所有 vtable 方法都实现（未实现的行为打日志 + 返回 DD_OK），据此迭代。
  *
  * 构建：build\build-proxy.bat → bin\ddraw.dll（MinGW i686，导出名不带 @N）
- * 测试：复制 bin\ddraw.dll 到 out\game\ddraw.dll 运行原版，读 out\game\ddraw-proxy.log
+ * 测试：复制 bin\ddraw.dll 到 out\game\ddraw.dll 运行原版，读 <TGS_ARTIFACT_DIR>\logs\ddraw-proxy.log
+ *       （tools\start-game.ps1 默认把产物目录设为仓库 tmp\；未设置时日志落在 DLL 同目录）
  */
 
 #define _WIN32_WINNT 0x0601
@@ -70,13 +71,23 @@ static void log_open(void)
 {
     char path[MAX_PATH];
     DWORD n;
+    const char *ad;
     if (g_log) return;
-    n = GetModuleFileNameA(g_self, path, MAX_PATH);
-    if (!n || n >= MAX_PATH) return;
-    {
-        char *p = strrchr(path, '\\');
-        if (!p) return;
-        strcpy(p + 1, "ddraw-proxy.log");
+    ad = getenv("TGS_ARTIFACT_DIR");   /* 统一产物目录：<TGS_ARTIFACT_DIR>\logs\ddraw-proxy.log */
+    if (ad && ad[0]) {
+        char dir[MAX_PATH];
+        CreateDirectoryA(ad, NULL);
+        sprintf(dir, "%s\\logs", ad);
+        CreateDirectoryA(dir, NULL);
+        sprintf(path, "%s\\ddraw-proxy.log", dir);
+    } else {
+        n = GetModuleFileNameA(g_self, path, MAX_PATH);
+        if (!n || n >= MAX_PATH) return;
+        {
+            char *p = strrchr(path, '\\');
+            if (!p) return;
+            strcpy(p + 1, "ddraw-proxy.log");
+        }
     }
     g_log = fopen(path, "ab");
     if (g_log) {
@@ -920,6 +931,7 @@ static void dump_surface_bmp(FakeSurf *s, const char *tag)
 {
     static char dllpath[MAX_PATH];
     char path[MAX_PATH];
+    char outdir[MAX_PATH];
     BITMAPFILEHEADER fh;
     BITMAPINFOHEADER ih;
     FILE *f;
@@ -932,10 +944,20 @@ static void dump_surface_bmp(FakeSurf *s, const char *tag)
         if (!p) return;
         *p = 0;
     }
-    sprintf(path, "%s\\%s-%lu-%lux%lu-%p.bmp", dllpath, tag, s->frames, (unsigned long)s->w, (unsigned long)s->h, (void *)s);
+    {
+        const char *ad = getenv("TGS_ARTIFACT_DIR");   /* 统一产物目录：<TGS_ARTIFACT_DIR>\dumps */
+        if (ad && ad[0]) {
+            CreateDirectoryA(ad, NULL);
+            sprintf(outdir, "%s\\dumps", ad);
+            CreateDirectoryA(outdir, NULL);
+        } else {
+            strcpy(outdir, dllpath);
+        }
+    }
+    sprintf(path, "%s\\%s-%lu-%lux%lu-%p.bmp", outdir, tag, s->frames, (unsigned long)s->w, (unsigned long)s->h, (void *)s);
     if (s->bpp == 16 && getenv("TGS_DUMP_RAW16")) {
         char rawpath[MAX_PATH];
-        sprintf(rawpath, "%s\\raw16-%s-%lu-%lux%lu-%p.bmp", dllpath, tag, s->frames, (unsigned long)s->w, (unsigned long)s->h, (void *)s);
+        sprintf(rawpath, "%s\\raw16-%s-%lu-%lux%lu-%p.bmp", outdir, tag, s->frames, (unsigned long)s->w, (unsigned long)s->h, (void *)s);
         f = fopen(rawpath, "wb");
         if (f) {
             unsigned long rw = (unsigned long)s->w * 2;

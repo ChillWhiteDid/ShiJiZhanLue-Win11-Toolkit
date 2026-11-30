@@ -70,8 +70,14 @@ $ErrorActionPreference = 'Stop'
 $scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $root = if ((Split-Path -Leaf $scriptDir) -ieq 'tools') { Split-Path -Parent $scriptDir } else { $scriptDir }
 
-$logDir = Join-Path $root 'out\logs'
-if (-not (Test-Path $logDir)) { New-Item -ItemType Directory -Path $logDir -Force | Out-Null }
+# 统一产物目录（.gitignore：/tmp/）：日志 / 画面 dump / DLL 备份都写这里，不污染游戏目录
+$artifactDir = Join-Path $root 'tmp'
+$logDir = Join-Path $artifactDir 'logs'
+$bakDir = Join-Path $artifactDir 'game-backup'
+foreach ($d in @($artifactDir, $logDir, $bakDir)) {
+    if (-not (Test-Path -LiteralPath $d)) { New-Item -ItemType Directory -Path $d -Force | Out-Null }
+}
+$env:TGS_ARTIFACT_DIR = $artifactDir
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
 $logPath = Join-Path $logDir ("start-game-{0}.log" -f $stamp)
 function Log([string]$msg) {
@@ -159,7 +165,8 @@ Log ("游戏目录 : $GameDir")
 # ---------- Restore 模式 ----------
 $proxyDst = Join-Path $GameDir 'ddraw.dll'
 if ($Restore) {
-    $bak = Get-ChildItem $GameDir -Filter 'ddraw.dll.bak.*' -File -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+    $bakCandidates = @(Get-ChildItem -LiteralPath $bakDir -Filter 'ddraw.dll.bak.*' -File -ErrorAction SilentlyContinue) + @(Get-ChildItem -LiteralPath $GameDir -Filter 'ddraw.dll.bak.*' -File -ErrorAction SilentlyContinue)
+    $bak = $bakCandidates | Sort-Object LastWriteTime -Descending | Select-Object -First 1
     if (Test-Path $proxyDst) { Remove-Item -LiteralPath $proxyDst -Force; Log '已移除 ddraw.dll' }
     if ($bak) { Copy-Item -LiteralPath $bak.FullName -Destination $proxyDst -Force; Log ("已恢复备份：" + $bak.Name) }
     $hookRestoreDst = Join-Path $GameDir 'tgs-hook.dll'
@@ -196,9 +203,9 @@ if (Test-Path $proxyDst) {
     if ($old.Hash -eq $new.Hash) {
         Log 'ddraw.dll 已是最新代理'
     } else {
-        $bakPath = Join-Path $GameDir ('ddraw.dll.bak.' + $stamp)
+        $bakPath = Join-Path $bakDir ('ddraw.dll.bak.' + $stamp)
         Move-Item -LiteralPath $proxyDst -Destination $bakPath -Force
-        Log ("已备份旧 ddraw.dll -> " + (Split-Path -Leaf $bakPath))
+        Log ("已备份旧 ddraw.dll -> " + $bakPath)
         Copy-Item -LiteralPath $Dll -Destination $proxyDst -Force
         Log ("已安装代理：" + $Dll)
     }

@@ -75,14 +75,19 @@ public class R16 {
 [void][R16]::SetThreadDpiAwarenessContext([IntPtr](-4))
 
 $repoRoot = Split-Path -Parent $PSScriptRoot
-if (-not $OutDir) { $OutDir = Join-Path $repoRoot 'out\p1\m2m3\res16x9' }
+$artifactDir = Join-Path $repoRoot 'tmp'
+$logDir = Join-Path $artifactDir 'logs'
+foreach ($d in @($artifactDir, $logDir)) {
+    if (-not (Test-Path -LiteralPath $d)) { New-Item -ItemType Directory -Path $d -Force | Out-Null }
+}
+if (-not $OutDir) { $OutDir = Join-Path $artifactDir 'res16x9' }
 $game = if ($env:TGS_GAME_DIR) { $env:TGS_GAME_DIR } else { Join-Path $repoRoot 'out\game' }
 if (-not (Test-Path (Join-Path $game 'Tgs.exe'))) { $game = 'C:\TgsFinal' }  # 后备：游戏 user.dat 记录的安装路径
 if (-not (Test-Path $OutDir)) { New-Item -ItemType Directory -Path $OutDir -Force | Out-Null }
 $tag = "${W}x${H}"
 Get-Process -Name Tgs -ErrorAction SilentlyContinue | ForEach-Object { try { $_.Kill() } catch {} }
 Start-Sleep -Milliseconds 500
-$proxyLog = Join-Path $game 'ddraw-proxy.log'
+$proxyLog = Join-Path $logDir 'ddraw-proxy.log'
 
 $psi = New-Object System.Diagnostics.ProcessStartInfo
 $psi.FileName = Join-Path $game 'Tgs.exe'
@@ -93,6 +98,7 @@ $psi.EnvironmentVariables['TGS_SCALE'] = '1'
 $psi.EnvironmentVariables['TGS_BORDER'] = '1'
 $psi.EnvironmentVariables['TGS_CENTER'] = '1'
 $psi.EnvironmentVariables['TGS_CLIP'] = '1'
+$psi.EnvironmentVariables['TGS_ARTIFACT_DIR'] = $artifactDir
 $proc = [System.Diagnostics.Process]::Start($psi)
 $hwnd = [IntPtr]::Zero
 for ($i=0; $i -lt 100; $i++) { Start-Sleep -Milliseconds 200; $hwnd=[R16]::Find(); if($hwnd -ne [IntPtr]::Zero){break} }

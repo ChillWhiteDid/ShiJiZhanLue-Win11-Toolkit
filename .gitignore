@@ -54,6 +54,8 @@
 /out/mfm/
 
 # ---------- 临时目录 / 注册表与存档备份 ----------
+# 统一运行产物目录（start-game/hook-smoke 的日志、画面 dumps、DLL 备份；脚本自动创建）
+/tmp/
 /out/tmp/
 /out/backup/
 /out/p1/

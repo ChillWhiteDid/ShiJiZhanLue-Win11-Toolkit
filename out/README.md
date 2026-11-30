@@ -4,19 +4,19 @@
 |---|---|---|
 | `README.md` | 本说明 | ✅ |
 | `game\` | 原版游戏副本：`Tgs.exe`、`data1.mfm`、`TgsUnit.ren`、`Mission\`、`Standard\`、`Save\`、`Sound\`、`*.avi`（第三方版权，用户自备；测试/运行时由它启动） | ❌ `.gitignore` |
+| `game\ddraw.dll` / `game\tgs-hook.dll` | `tools\start-game.ps1` 部署的中间层产物（与 `bin\` 同源，可重建） | ❌ `.gitignore` |
 
-## 可再生成的运行产物（本地用完即可删）
+## 运行产物：已移到仓库根 `tmp\`
 
-下列目录都可由工具重新生成，**2026-11-30 已清理一次**，`.gitignore` 已显式忽略：
+2026-11-30 起，中间层与工具的**一切可再生成产物都不再写进 `out\game\`**，统一写到仓库根 `tmp\`（`.gitignore` 忽略）：
 
-| 路径 | 内容 | 重建方式 |
+| 路径 | 内容 | 生成者 |
 |---|---|---|
-| `tmp\` | 构建 / 解包 / 一次性诊断脚本与截图 | 按需重跑 |
-| `p1\` | P1 期的探针输出、`observe.log`、窗口补丁副本、分辨率矩阵截图 | 重跑 `tools\observe-game.ps1` / `out\tmp\m2-res-test.ps1` 等 |
-| `p2\` | P2 原型测试目录（改名 exe 副本 + 代理 ddraw.dll） | 重跑测试脚本 |
-| `mfm\` | 约 56 MB 派生容器（`data1.mod.mfm` / `data1.replace-test.mfm`） | `tools\mfm-tool.ps1` 重新导出/替换 |
-| `logs\` | `tools\hook-smoke.ps1` 等生成的日志 | 重跑对应脚本 |
-| `shots\` | 图片输出（若使用） | 重跑截图 |
-| `backup\` | 注册表 / 存档备份（本机路径，仅本机有意义） | `tools\start-game.ps1 -Restore` 相关流程 |
+| `tmp\logs\` | `ddraw-proxy.log`、`tgs-hook.log`、`start-game-*.log`、`hook-smoke-*.log`、`junction-cleanup-*.log` | `TGS_ARTIFACT_DIR` 机制（代理 / hook / 脚本） |
+| `tmp\dumps\` | `TGS_DUMP_*` 诊断画面导出（`bigsurf-*` / `raw16-*` / `primary-*` / `conv-*` / `surf-*`） | `ddraw.dll` 代理（仅调试开关开启时） |
+| `tmp\game-backup\` | 部署时旧 `ddraw.dll` 的备份 `ddraw.dll.bak.<时间戳>` | `tools\start-game.ps1` |
+| `tmp\res16x9\` | `tools\res-probe.ps1` 分辨率探测的截图/结果 | `tools\res-probe.ps1` |
 
-> `game\` 已就绪（P1 起即用它运行）。需要长期保留的证据已归档到 `doc\shim\evidence\`（入库）。
+- 目录由脚本自动创建；`out\game\` 里只保留游戏本体与部署用的两个 DLL。
+- 需要长期保留的证据已归档到 `doc\shim\evidence\`（入库）。
+- `tmp\` 整个目录可随时删除，不影响游戏与构建。

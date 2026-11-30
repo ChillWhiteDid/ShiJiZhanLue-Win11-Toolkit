@@ -37,12 +37,14 @@ if (-not (Test-Path (Join-Path $game 'Tgs.exe'))) { throw "游戏目录无效（
 $exe = Join-Path $game 'Tgs.exe'
 $ddraw = Join-Path $game 'ddraw.dll'
 $hookDll = Join-Path $game 'tgs-hook.dll'
-$hookLog = Join-Path $game 'tgs-hook.log'
-$proxyLog = Join-Path $game 'ddraw-proxy.log'
+$artifactDir = Join-Path $root 'tmp'
+$logDir = Join-Path $artifactDir 'logs'
+if (-not (Test-Path -LiteralPath $logDir)) { New-Item -ItemType Directory -Path $logDir -Force | Out-Null }
+$hookLog = Join-Path $logDir 'tgs-hook.log'
+$proxyLog = Join-Path $logDir 'ddraw-proxy.log'
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
-$logDir = Join-Path $root 'out\logs'
-if (-not (Test-Path $logDir)) { New-Item -ItemType Directory -Path $logDir -Force | Out-Null }
 $logPath = Join-Path $logDir ("hook-smoke-{0}.log" -f $stamp)
+$env:TGS_ARTIFACT_DIR = $artifactDir
 $fail = New-Object System.Collections.ArrayList
 
 function Log([string]$msg) {
@@ -113,6 +115,7 @@ try {
     $psi.EnvironmentVariables['TGS_BORDER'] = '1'
     $psi.EnvironmentVariables['TGS_CENTER'] = '1'
     $psi.EnvironmentVariables['TGS_CLIP'] = '1'
+    $psi.EnvironmentVariables['TGS_ARTIFACT_DIR'] = $artifactDir
     if ($NoHook) { $psi.EnvironmentVariables['TGS_HOOK'] = '0' }
     $proc = [System.Diagnostics.Process]::Start($psi)
     Log ('已启动 Tgs.exe pid=' + $proc.Id + '，运行 ' + $Seconds + ' 秒 ...')

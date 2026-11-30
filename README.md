@@ -85,7 +85,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\hook-smoke.ps1 -NoHook
 >
 > **本地运行目录**：`tools\start-game.ps1` 会读取游戏目录里 `user.dat` 记录的安装路径（本测试副本是 `C:\TgsFinal`），启动时创建目录联接（junction）`C:\TgsFinal` → `out\game`，**游戏退出后自动移除该联接**（默认行为；只删“指向本游戏目录的 junction”，不动真实目录；`-KeepJunction` 可保留）。**该联接不是必需的**：2026-11-30 A/B 实测删掉联接后从 `out\game` 直接启动，读档列表（3 条）与独立战场列表（7 个战役）仍正常（详见 [`doc/shim/evidence/P2-junction-ab.txt`](doc/shim/evidence/P2-junction-ab.txt)）。
 >
-> **运行产物**：`out\tmp` / `out\p1` / `out\p2` / `out\mfm` / `out\logs` 都是可再生成的本地运行产物（已清理并在 `.gitignore` 中显式忽略）；游戏本体放 `out\game`（不入库）。
+> **运行产物**：统一写到仓库根 `tmp\`（`.gitignore` 忽略；含 `logs\` 日志、`dumps\` 画面导出、`game-backup\` DLL 备份），**不写进游戏目录**；游戏本体放 `out\game`（不入库）。
 
 ### 4.1 从源码构建并运行（开发者）
 
