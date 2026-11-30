@@ -6,7 +6,7 @@
 | `observe-game.ps1` | 运行原版并记录窗口/对话框/退出码/事件日志/文件变化；`-AutoOk` 自动点错误框，`-Screenshot` 用 PrintWindow | ✅ 可用（P1，2026-11-28） |
 | `make-windowed-test.ps1` | 生成「强制窗口模式」只读测试副本（P1 补丁实验） | ✅ 可用（P1，2026-11-28） |
 | `hook-smoke.ps1` | P2.1 逻辑层 hook 模块（`tgs-hook.dll`）自检：启动游戏 12 s，校验目标校验 / 引擎自检 / 链式 hook / **M2 分辨率策略** / **M3 选中框补丁**/**M3b 地图栅格补丁** / 日志；`-NoHook` 反向验证 | ✅ 可用（P2.1 M1–M3b，2026-11-30） |
-| `start-game.ps1` | 部署 `ddraw.dll` + `tgs-hook.dll` 并启动游戏（**默认 `-Screen 1920x1080`**、**默认不跳过片头**；`-SkipIntro` 跳过片头（调试用）、`-Screen`/`-Seconds`/`-Screenshot`/`-DeployOnly`/`-NoHook`/`-Restore`；`-DebugBlit` 自动打开 `TGS_DEBUG=1`） | ✅ 可用（P2/P2.1，2026-11-30） |
+| `start-game.ps1` | 部署 `ddraw.dll` + `tgs-hook.dll` 并启动游戏（**默认 `-Screen 1920x1080`**、**默认不跳过片头**；`-SkipIntro` 跳过片头（调试用）、`-Screen`/`-Seconds`/`-Screenshot`/`-DeployOnly`/`-NoHook`/`-Restore`；`-DebugBlit` 自动打开 `TGS_DEBUG=1`）。会按 `user.dat` 记录的安装路径自动建 `C:\TgsFinal` 联接，并在**游戏退出后自动移除**（`-KeepJunction` 保留；该联接**非必需**，A/B 见 `doc\shim\evidence\P2-junction-ab.txt`） | ✅ 可用（P2/P2.1，2026-11-30） |
 | `res-probe.ps1` | 分辨率探测：`TGS_RES` 强制 W×H → 自动进关 → 滚动采样帧率/CPU/内存/截图，输出 JSON 一行；用于 16:9 上限研究 | ✅ 可用（2026-11-30） |
 
 ## 1. `mfm-tool.ps1` 用法

@@ -20,6 +20,9 @@
 /bin/*.log
 /bin/dump/
 /out/workflow/
+/out/logs/
+/out/shots/
+/shim/probe/*.log
 *.log
 *.err
 *.dmp

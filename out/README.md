@@ -1,13 +1,22 @@
-# out\ —— 本地运行目录（大部分不入库）
+﻿# out\ —— 本地运行目录（除本说明外不入库）
 
 | 路径 | 内容 | 是否入库 |
 |---|---|---|
-| `game\` | 原版游戏副本：`Tgs.exe`、`data1.mfm`、`TgsUnit.ren`、`Mission\`、`Standard\`、`Save\`、`Sound\`、`*.avi`（49 个文件 / 148,350,238 B，2026-11-28 由用户移入；第三方版权） | ❌ `.gitignore` |
-| `mfm\` | 56 MB 派生容器：`data1.mod.mfm` / `data1.replace-test.mfm`（哈希见 `doc\reverse\README.md` §3；可重建） | ❌ `.gitignore` |
-| `p1\` | P1 原始运行目录：探针输出、多次运行的 `observe.log`/`files-before.json`、窗口模式补丁副本 | ❌ `.gitignore` |
-| `p2\` | P2 原型测试目录：改名 exe 副本 + 代理 ddraw.dll（用于绕开按路径生效的兼容层测试） | ❌ `.gitignore` |
-| `tmp\` | 构建 / 解包 / 工具输出的临时目录 | ❌ `.gitignore` |
-| `shots\` | 关键截图、验收证据（小图片） | ✅ 可入库 |
-| `backup\` | 注册表 / 存档备份（本机路径，只在本机有意义） | ❌ `.gitignore` |
+| `README.md` | 本说明 | ✅ |
+| `game\` | 原版游戏副本：`Tgs.exe`、`data1.mfm`、`TgsUnit.ren`、`Mission\`、`Standard\`、`Save\`、`Sound\`、`*.avi`（第三方版权，用户自备；测试/运行时由它启动） | ❌ `.gitignore` |
 
-> `game\` 当前已就绪（P1 实测即用它运行）。P1 的证据副本已归档到 `doc\shim\evidence\`（入库），`out\p1\` 保留原始运行目录。
+## 可再生成的运行产物（本地用完即可删）
+
+下列目录都可由工具重新生成，**2026-11-30 已清理一次**，`.gitignore` 已显式忽略：
+
+| 路径 | 内容 | 重建方式 |
+|---|---|---|
+| `tmp\` | 构建 / 解包 / 一次性诊断脚本与截图 | 按需重跑 |
+| `p1\` | P1 期的探针输出、`observe.log`、窗口补丁副本、分辨率矩阵截图 | 重跑 `tools\observe-game.ps1` / `out\tmp\m2-res-test.ps1` 等 |
+| `p2\` | P2 原型测试目录（改名 exe 副本 + 代理 ddraw.dll） | 重跑测试脚本 |
+| `mfm\` | 约 56 MB 派生容器（`data1.mod.mfm` / `data1.replace-test.mfm`） | `tools\mfm-tool.ps1` 重新导出/替换 |
+| `logs\` | `tools\hook-smoke.ps1` 等生成的日志 | 重跑对应脚本 |
+| `shots\` | 图片输出（若使用） | 重跑截图 |
+| `backup\` | 注册表 / 存档备份（本机路径，仅本机有意义） | `tools\start-game.ps1 -Restore` 相关流程 |
+
+> `game\` 已就绪（P1 起即用它运行）。需要长期保留的证据已归档到 `doc\shim\evidence\`（入库）。

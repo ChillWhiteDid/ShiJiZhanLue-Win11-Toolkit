@@ -32,6 +32,10 @@
     -Screenshot 启动后保存一张全屏截图到指定 png 路径（用于自检）。
     -Restore    移除游戏目录里的 ddraw.dll（如有 .bak 备份则恢复），并移除 tgs-hook.dll。
     -NoHook     不加载游戏逻辑层 hook 模块（tgs-hook.dll）；默认加载。
+    -KeepJunction  [调试] 保留安装路径联接（C:\TgsFinal）。默认行为=游戏退出后自动移除：
+                 启动时按 user.dat 记录的路径建联接，脚本用隐藏守护进程等待游戏退出后删除链接；
+                 只删“指向本游戏目录的 junction”，绝不删真实目录。
+    -DeployOnly 只部署 ddraw.dll / tgs-hook.dll 后退出，不启动游戏、不创建联接。
     -Force      若已有 Tgs.exe 在运行，先结束它。
 
   说明：
@@ -56,6 +60,8 @@ param(
     [int]$Seconds = 0,
     [string]$Screenshot = '',
     [switch]$NoHook,
+    [switch]$KeepJunction,
+    [switch]$DeployOnly,
     [switch]$Restore,
     [switch]$Force
 )
@@ -74,11 +80,62 @@ function Log([string]$msg) {
     Add-Content -LiteralPath $logPath -Value $line -Encoding UTF8
 }
 
+# ---------- 安装路径联接（junction）：记录路径 + 清理函数 ----------
+$script:junctionPath = $null
+function Get-ExpectedInstallPath([string]$dir) {
+    $ud = Join-Path $dir 'user.dat'
+    if (-not (Test-Path $ud)) { return $null }
+    try {
+        $bytes = [IO.File]::ReadAllBytes($ud)
+        $sb = New-Object System.Text.StringBuilder
+        $strings = New-Object System.Collections.ArrayList
+        foreach ($b in $bytes) {
+            if ($b -ge 32 -and $b -lt 127) { [void]$sb.Append([char]$b) }
+            else { if ($sb.Length -ge 8) { [void]$strings.Add($sb.ToString()) }; [void]$sb.Clear() }
+        }
+        if ($sb.Length -ge 8) { [void]$strings.Add($sb.ToString()) }
+        foreach ($s in $strings) {
+            if ($s -match '^([A-Za-z]:\\[^"\r\n]*?)\\Tgs\.exe$') { return $matches[1] }
+        }
+    } catch { }
+    return $null
+}
+
+# 只删“指向本游戏目录的 junction”（只删链接，不动目标目录）
+function Remove-OurInstallJunction {
+    if (-not $script:junctionPath) { return }
+    if ($KeepJunction) { Log '按 -KeepJunction 保留安装路径联接'; return }
+    $jp = $script:junctionPath
+    try {
+        if (-not (Test-Path -LiteralPath $jp)) { return }
+        $it = Get-Item -LiteralPath $jp -Force -ErrorAction Stop
+        if (-not ($it.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+            Log ('安装路径是真实目录，跳过移除：' + $jp); return
+        }
+        if ($it.LinkType -ne 'Junction') {
+            Log ('安装路径不是 junction（LinkType=' + $it.LinkType + '），跳过移除：' + $jp); return
+        }
+        $tgt = @($it.Target)[0]
+        if (-not $tgt) { Log ('无法读取联接目标，跳过移除：' + $jp); return }
+        $tgtFull = ([IO.Path]::GetFullPath($tgt)).TrimEnd('\')
+        $gameFull = ([IO.Path]::GetFullPath($GameDir)).TrimEnd('\')
+        if ($tgtFull -ine $gameFull) {
+            Log ('联接目标不是本游戏目录，跳过移除：' + $jp + ' -> ' + $tgtFull); return
+        }
+        cmd.exe /c "rmdir "$jp"" | Out-Null
+        if (Test-Path -LiteralPath $jp) { Log ('警告：移除安装路径联接失败：' + $jp) }
+        else { Log ('已自动移除安装路径联接：' + $jp) }
+    } catch {
+        Log ('移除安装路径联接时出错（忽略）：' + $_.Exception.Message)
+    }
+}
+
 # 统一错误出口：写日志 + 红字提示 + 返回非 0（批处理包装器会 pause 保留窗口）
 trap {
     $msg = '错误: ' + $_.Exception.Message
     Write-Host $msg -ForegroundColor Red
     try { Add-Content -LiteralPath $logPath -Value ('[' + (Get-Date -Format 'HH:mm:ss.fff') + '] ' + $msg) -Encoding UTF8 } catch { }
+    try { Remove-OurInstallJunction } catch { }
     Write-Host ('日志: ' + $logPath) -ForegroundColor Yellow
     exit 1
 }
@@ -107,6 +164,11 @@ if ($Restore) {
     if ($bak) { Copy-Item -LiteralPath $bak.FullName -Destination $proxyDst -Force; Log ("已恢复备份：" + $bak.Name) }
     $hookRestoreDst = Join-Path $GameDir 'tgs-hook.dll'
     if (Test-Path $hookRestoreDst) { Remove-Item -LiteralPath $hookRestoreDst -Force; Log '已移除 tgs-hook.dll' }
+    $expR = Get-ExpectedInstallPath $GameDir
+    if ($expR) {
+        $expRFull = ([IO.Path]::GetFullPath($expR)).TrimEnd('\')
+        if ($expRFull -ine $GameDir.TrimEnd('\')) { $script:junctionPath = $expRFull; Remove-OurInstallJunction }
+    }
     Log 'RESTORE_OK'
     return
 }
@@ -166,33 +228,25 @@ if ($NoHook) {
     Log '未找到 bin\tgs-hook.dll（跳过逻辑层 hook 模块；先运行 build\build-hook.bat）'
 }
 
+# ---------- 仅部署模式：不启动游戏、不创建安装路径联接 ----------
+if ($DeployOnly) {
+    Log '仅部署完成（-DeployOnly，未启动游戏、未创建联接）'
+    Log 'DEPLOY_OK'
+    return
+}
+
 # 游戏本体哈希（只记录，不修改）
 Log ("Tgs.exe SHA256 = " + (Get-FileHash $exePath -Algorithm SHA256).Hash)
 
 # ---------- 安装路径修正 ----------
-# 现象：从 out\game 启动时，读档/战役列表为空、新游戏"确定"不生效；从游戏记录的安装路径
-# （本测试副本 user.dat 里是 C:\TgsFinal）启动则正常。这里读取 user.dat 记录的安装路径，
+# 读取 user.dat（原版安装器写的安装记录）里的安装路径（本测试副本是 C:\TgsFinal），
 # 若与当前目录不一致且该路径不存在，则创建目录联接（junction）并从该路径启动。
-function Get-ExpectedInstallPath([string]$dir) {
-    $ud = Join-Path $dir 'user.dat'
-    if (-not (Test-Path $ud)) { return $null }
-    try {
-        $bytes = [IO.File]::ReadAllBytes($ud)
-        $sb = New-Object System.Text.StringBuilder
-        $strings = New-Object System.Collections.ArrayList
-        foreach ($b in $bytes) {
-            if ($b -ge 32 -and $b -lt 127) { [void]$sb.Append([char]$b) }
-            else { if ($sb.Length -ge 8) { [void]$strings.Add($sb.ToString()) }; [void]$sb.Clear() }
-        }
-        if ($sb.Length -ge 8) { [void]$strings.Add($sb.ToString()) }
-        foreach ($s in $strings) {
-            if ($s -match '^([A-Za-z]:\\[^"\r\n]*?)\\Tgs\.exe$') { return $matches[1] }
-        }
-    } catch { }
-    return $null
-}
-
+# 注意：2026-11-30 A/B 实测表明，该联接【不是】读档/战役列表正常工作的必要条件——
+# 早期“列表为空”的真正根因是 CreateFileA 的 SECURITY_ATTRIBUTES 栈垃圾（已由 ddraw 代理
+# IAT hook 修复）。本逻辑保留为兼容 user.dat 记录路径/减少环境差异；如需删除联接见
+# doc\shim\evidence\P2-junction-ab.txt。
 $launchDir = $GameDir
+
 $expected = Get-ExpectedInstallPath $GameDir
 if ($expected) {
     $expFull = ([IO.Path]::GetFullPath($expected)).TrimEnd('\')
@@ -203,6 +257,7 @@ if ($expected) {
         }
         if (Test-Path (Join-Path $expFull 'Tgs.exe')) {
             $launchDir = $expFull
+            $script:junctionPath = $expFull
             Log ('按 user.dat 记录的安装路径启动: ' + $expFull)
         } else {
             Log ('警告：无法使用 user.dat 记录的安装路径 ' + $expFull + '，改从当前目录启动；存档/战役列表可能为空。建议用 -GameDir 指向原始安装目录。')
@@ -449,6 +504,23 @@ Log ("游戏窗口 hwnd=0x" + $hwnd.ToString('X8'))
 [void][TgsStart]::SetForegroundWindow($hwnd)
 Start-Sleep -Milliseconds 500
 
+# ---------- 注册“游戏退出后自动移除安装路径联接”守护 ----------
+if ($script:junctionPath -and -not $KeepJunction) {
+    try {
+        $cleanupScript = Join-Path $scriptDir 'remove-install-junction.ps1'
+        if (Test-Path $cleanupScript) {
+            $cleanLog = Join-Path $logDir ('junction-cleanup-{0}.log' -f $stamp)
+            $argStr = '-NoProfile -ExecutionPolicy Bypass -File "' + $cleanupScript + '" -Path "' + $script:junctionPath + '" -GameDir "' + $GameDir + '" -WaitPid ' + $proc.Id + ' -LogFile "' + $cleanLog + '"'
+            Start-Process -FilePath 'powershell.exe' -ArgumentList $argStr -WindowStyle Hidden | Out-Null
+            Log ('已注册“游戏退出后移除联接”守护：' + $script:junctionPath + '（pid=' + $proc.Id + '）')
+        } else {
+            Log '未找到 tools\remove-install-junction.ps1，跳过自动移除联接'
+        }
+    } catch {
+        Log ('注册自动移除联接守护失败（忽略）：' + $_.Exception.Message)
+    }
+}
+
 # ---------- 跳过片头 AVI（默认关闭：正常游玩让片头播完） ----------
 # 片头 tgs.avi 约 90s；ESC 可在播放中跳过（实测 ~6-9s 后发送有效）。
 # 只有显式 -SkipIntro 或自动化 -AutoStart 时才发送 ESC。
@@ -495,7 +567,8 @@ if ($Seconds -gt 0) {
     Log ("保持运行 " + $Seconds + " 秒 ...")
     Start-Sleep -Seconds $Seconds
     try { $proc.Refresh(); if (-not $proc.HasExited) { $proc.Kill(); Log '已结束游戏进程' } } catch { }
+    Remove-OurInstallJunction
 } else {
-    Log '游戏已启动（脚本退出，游戏保持运行）'
+    Log '游戏已启动（脚本退出，游戏保持运行；游戏退出后将自动移除安装路径联接）'
 }
 Log 'START_GAME_OK'

@@ -1,10 +1,18 @@
-﻿# bin\ —— 运行时产物与配置（预留）
+﻿# bin\ —— 运行时产物（构建生成，不入库）
 
-**状态：预留（P2 之后生成）。**
+bin 目录只放**构建产物**（`.gitignore` 已忽略 `*.dll` / `*.exe` / `*.log`），源文件在 `shim\`、`build\`。
 
-| 路径 | 说明 | 是否入库 |
+| 文件 | 说明 | 是否入库 |
 |---|---|---|
-| `TgsDDraw.dll` | 中间层编译产物，`build\build-shim.bat` 生成 | ❌（`.gitignore`） |
-| `tgs-shim.ini` | 运行时配置：exe 白名单 / 窗口 / 缩放 / 音频 / 日志开关（待定） | ✅（实现后） |
-| `tgs-shim.log` | 运行日志（`"wb"` 截断式，每次启动重写） | ❌ |
-| `dump\` | 帧导出（诊断用，每帧一个文件，体积大） | ❌ |
+| `ddraw.dll` | DDraw 呈现层代理 + 逻辑层 hook 加载器，`build\build-proxy.bat` 生成 | ❌ |
+| `tgs-hook.dll` | 逻辑层 hook 模块，`build\build-hook.bat` 生成 | ❌ |
+| `README.md` | 本说明 | ✅ |
+
+重新构建：
+
+```powershell
+build\build-proxy.bat   # -> bin\ddraw.dll
+build\build-hook.bat    # -> bin\tgs-hook.dll
+```
+
+部署到游戏目录：`tools\start-game.ps1`（默认命令即可，自动复制两个 DLL 并备份旧文件）。

@@ -3,12 +3,12 @@
 《世纪战略》（1999 年 2D 回合制战略游戏，主程序 `Tgs.exe`）的 **Win11 运行中间层**与**数据 / 存档工具**仓库。
 目标：让原版游戏在 Windows 11 上直接跑起来（**不改 EXE、不重写引擎**），并逐步提供 `data1.mfm` / `.mis` / `.ren` / `.Tgs` 等数据的读取与修改工具。
 
-> **当前状态（2026-11-29）：P0/P1/P2 完成——原版可在 Win11 启动并进入关卡；P2.1 游戏逻辑层 hook 模块（注入/hook 架构）M1 骨架完成；P3 数据格式、P4 编辑器未开始。**
+> **当前状态（2026-11-30）：P0/P1/P2 完成——原版可在 Win11 启动并进入关卡；P2.1 逻辑层 hook 模块（M1 骨架 + M2 分辨率 + M3 选中框 + M3b 地图栅格）完成；P3 数据格式、P4 编辑器未开始。**
 >
 > - ✅ **P0**：静态逆向分析（[`doc/reverse/core/世纪战略-分析报告.md`](doc/reverse/core/世纪战略-分析报告.md)，v1.5）；`data1.mfm` 容器工具 [`tools/mfm-tool.ps1`](tools/mfm-tool.ps1)（list / verify / extract / replace，本仓库已实测往返一致）。
 > - ✅ **P1**：见 [`doc/shim/P1-兼容性实测.md`](doc/shim/P1-兼容性实测.md)。结论：Win11 本机 `SetDisplayMode` 对 **8/16/24/32bpp 全部**返回 `DDERR_UNSUPPORTED`；原版请求 **16bpp 独占全屏**，失败后弹 `SetDisplayMode fail` 并**干净退出（退出码 0）**；**窗口模式补丁不足以绕过，中间层必需**。
 > - ✅ **P2 中间层（呈现层）**：见 [`doc/shim/P2-中间层原型.md`](doc/shim/P2-中间层原型.md)。app-local `ddraw.dll` 假 `IDirectDraw4` + 16bpp RGB555 内存面 + DIB 呈现，已可启动 → 跳片头 → 标题 → 读档 / 新游戏进关卡；列表为空、白光标、滚动花屏等已修；`Tgs.exe` 哈希不变。
-> - 🧩 **P2.1 逻辑层 hook（M1 + M2 + M3 + M3b 完成）**：见 [`doc/shim/P2.1-hook模块.md`](doc/shim/P2.1-hook模块.md)。独立 `tgs-hook.dll` 由 `ddraw.dll` 加载；目标校验 + IAT/inline/vtable 引擎 + `GetSystemMetrics` 链式 hook 实测 ALL PASS；M2 分辨率策略由逻辑层接管，16:9（1280x720/1600x900/1920x1080）与 4:3 均进关实测通过；**M3 选中框已修复**：根因是 SystemPak PAKB 的 555 变体数据损坏，启动时把 SelfFrame.pa1 加载 mode 改为 0（选 565 半）即恢复黄/红六边形，`Tgs.exe` 未改、非自绘。
+> - 🧩 **P2.1 逻辑层 hook（M1 + M2 + M3 + M3b 完成）**：见 [`doc/shim/P2.1-hook模块.md`](doc/shim/P2.1-hook模块.md)。独立 `tgs-hook.dll` 由 `ddraw.dll` 加载；目标校验 + IAT/inline/vtable 引擎 + `GetSystemMetrics` 链式 hook 实测 ALL PASS；M2 分辨率策略由逻辑层接管，16:9（1280x720/1600x900/1920x1080）与 4:3 均进关实测通过；**M3 选中框已修复**：根因是 SystemPak PAKB 的 555 变体数据损坏，启动时把 SelfFrame.pa1 加载 mode 改为 0（选 565 半）即恢复黄/红六边形，`Tgs.exe` 未改、非自绘；**M3b 地图栅格已修复**：栅格是把 `CellFrame.pa1` 平铺到六角格，同源误用损坏的 555 半（满屏红/黄条带），同样改为 mode=0 选 565 半后恢复细黑六角网格。
 > - ⬜ **未实现**：`.mis` / `.ren` / `.Tgs` 解析（P3）、数据 / 存档修改器（P4）。
 > - 路线见 [§6](#6-路线图)；Win11 侧现状与根因见 [`doc/shim/Win11运行现状与路线.md`](doc/shim/Win11运行现状与路线.md)。
 
@@ -41,10 +41,10 @@ sum(所有成员长度)    == 文件大小 − dataStart（56,321,686 = 56,337,3
 | [`tools/`](tools/README.md) | `mfm-tool.ps1`（容器工具）；`observe-game.ps1`（运行观察）；`make-windowed-test.ps1`（P1 补丁副本） | ✅ 可用 |
 | [`doc/shim/`](doc/shim/Win11运行现状与路线.md) | P1 兼容性实测（含证据）；P2 中间层（呈现层，已可玩）；P2.1 逻辑层 hook（M1+M2+M3+M3b 完成）；Win11 不能运行原因定案（报告 §12.9） | ✅ P1 / ✅ P2 / ✅ P2.1 |
 | [`doc/editor/`](doc/editor/数据与存档修改器规划.md) | 数据 / 存档修改器的可行性排序与分阶段计划 | 📝 规划 |
-| `shim/` `build/` | DirectDraw 探针（✅ P1）/ 假 DirectDraw 代理（✅ P2，`shim\proxy\ddraw-proxy.c`）/ 逻辑层 hook 模块（🧩 P2.1 M1，`shim\hook\*.c`）；`build-probe.bat` ✅ / `build-proxy.bat` ✅ / `build-hook.bat` ✅ | ✅ 主链路可用 |
+| `shim/` `build/` | DirectDraw 探针（✅ P1）/ 假 DirectDraw 代理（✅ P2，`shim\proxy\ddraw-proxy.c`）/ 逻辑层 hook 模块（✅ P2.1 M1–M3b，`shim\hook\*.c`）；`build-probe.bat` ✅ / `build-proxy.bat` ✅ / `build-hook.bat` ✅ | ✅ 主链路可用 |
 | `editor/` `bin/` | 编辑器工程、运行时产物（预留） | ⬜ 预留 |
 | [`dist/`](dist/README.md) | 便携包与发布（预留） | ⬜ 预留 |
-| `out/` | 本地运行目录：游戏副本、派生容器、P1 证据、临时文件（绝大部分不入库，见 [`out/README.md`](out/README.md)） | 本地 |
+| `out/` | 本地运行目录：只保留游戏副本 `out/game`（第三方版权，不入库）；派生容器 / 证据 / 临时文件可再生成、已清理（见 [`out/README.md`](out/README.md)） | 本地 |
 
 ## 3. 技术栈
 
@@ -94,6 +94,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\hook-smoke.ps1 -NoHook
 > Windows 裁剪导致画面错位；实测矩阵见 [`doc/shim/evidence/res16x9-matrix.txt`](doc/shim/evidence/res16x9-matrix.txt)。
 >
 > **片头**：默认**正常播放**片头 AVI（不发送 ESC）；自动化或调试需要跳过时加 `-SkipIntro`。
+>
+> **本地运行目录**：`tools\start-game.ps1` 会读取游戏目录里 `user.dat` 记录的安装路径（本测试副本是 `C:\TgsFinal`），启动时创建目录联接（junction）`C:\TgsFinal` → `out\game`，**游戏退出后自动移除该联接**（默认行为；只删“指向本游戏目录的 junction”，不动真实目录；`-KeepJunction` 可保留）。**该联接不是必需的**：2026-11-30 A/B 实测删掉联接后从 `out\game` 直接启动，读档列表（3 条）与独立战场列表（7 个战役）仍正常（详见 [`doc/shim/evidence/P2-junction-ab.txt`](doc/shim/evidence/P2-junction-ab.txt)）。
+>
+> **运行产物**：`out\tmp` / `out\p1` / `out\p2` / `out\mfm` / `out\logs` 都是可再生成的本地运行产物（已清理并在 `.gitignore` 中显式忽略）；游戏本体放 `out\game`（不入库）。
 
 ### 5.1 `data1.mfm` 容器工具
 
@@ -167,7 +171,7 @@ ShiJiZhanLue-Win11-Toolkit\
 ├─ build\                       构建脚本（build-probe.bat ✅；build-proxy.bat ✅；build-hook.bat ✅）
 ├─ bin\                         运行时产物（ddraw.dll / tgs-hook.dll，可重建）
 ├─ dist\                        便携包与发布（预留）
-└─ out\                         本地运行目录（游戏副本 / 派生容器 / P1 证据 / 临时文件）
+└─ out\                         本地运行目录（仅游戏副本 out\game；其余可再生成/已清理）
 ```
 
 与参考仓库 `..\..\ShuiHu\ShuiHu-Win11-Layer\` 的结构对应：

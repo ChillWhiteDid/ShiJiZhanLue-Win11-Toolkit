@@ -42,6 +42,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\hook-smoke.ps1 -NoHook
 powershell -NoProfile -ExecutionPolicy Bypass -File out\tmp\m2-res-test.ps1 -W 1280 -H 720 -Out out\p1\m2m3\m2b-1280x720.png
 ```
 
+| `P2-junction-ab.txt` | 4886 | `3C8E311FCFBB6C7A0B6B23F6749631FC689FF84FF1375DED731296141D67B9E5` | P2 安装路径联接 A/B 实测（2026-11-30）：user.dat 安装记录结构、删除 C:\TgsFinal 后从 out\game 直接启动、读档 3 条与独立战场 7 个战役均正常；结论=联接非必需、用户决定保留
+| `P2-junction-ab-load.png`（图） | 244,622 | `7E971E3DD06FD876E2044F5A826E26C89807F571849C94A0A6428DBBD2FAEF0E` | 无 C:\TgsFinal 联接、直接从 out\game 启动时，载入进度 仍列出 未命名/R2/AutoSave
+| `P2-junction-ab-campaign.png`（图） | 236,427 | `BF8DC016FE46FD9E2DD8A3183D821BEA48C446DFAFD8121AA74F6BE5B03A97BF` | 同上条件下的 独立战场 仍列出全部 7 个战役
 ## M3b 地图栅格（2026-11-30）
 
 开栅格的六角网格由 `SystemPak\CellFrame.pa1` 平铺；补丁让它按 565 半载入（与 M3 同源），
