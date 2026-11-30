@@ -17,17 +17,31 @@
 #include <string.h>
 
 /* ---------------- 诊断：GFX 调用追踪（M3 定位选中框绘制路径用） ----------------
- * TGS_HOOK_TRACE_GFX=1 时，把游戏对 GDI 线/像素/画笔 API 的调用记进 tgs-hook.log，
- * 带调用点返回地址（游戏内 VA）与参数。默认关闭；M3 找到绘制路径后会移除或保留为
- * 诊断开关。日志上限 GFX_MAX 行，避免长时间运行爆盘。 */
+ * 工程债 #8：所有细粒度诊断统一受 TGS_DEBUG=1 总开关约束。
+ * TGS_DEBUG=1 且 TGS_HOOK_TRACE_GFX=1 时，把游戏对 GDI 线/像素/画笔 API 的调用记进
+ * tgs-hook.log，带调用点返回地址（游戏内 VA）与参数。默认关闭（正式运行零开销）。
+ * 日志上限 GFX_MAX 行，避免长时间运行爆盘。 */
 #define GFX_MAX 120000
 static int g_trace_gfx = 0;
 static LONG g_gfx_count = 0;
 
+static int global_debug_on(void)
+{
+    static int v = -1;
+    if (v < 0) {
+        char b[8];
+        DWORD n = GetEnvironmentVariableA("TGS_DEBUG", b, (DWORD)sizeof(b));
+        v = (n == 1 && b[0] == '1') ? 1 : 0;
+    }
+    return v;
+}
+
 static int trace_on(void)
 {
     char b[16];
-    DWORD n = GetEnvironmentVariableA("TGS_HOOK_TRACE_GFX", b, (DWORD)sizeof(b));
+    DWORD n;
+    if (!global_debug_on()) return 0;        /* 总开关关闭时不看细粒度开关 */
+    n = GetEnvironmentVariableA("TGS_HOOK_TRACE_GFX", b, (DWORD)sizeof(b));
     if (!n || n >= (DWORD)sizeof(b)) return 0;
     return (b[0] == '1' && b[1] == 0) ? 1 : 0;
 }

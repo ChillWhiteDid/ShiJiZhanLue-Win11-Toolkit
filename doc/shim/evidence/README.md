@@ -14,6 +14,7 @@
 | `M3-marker-evidence.txt` | 17,029 | `EB2913925F0C5796E1F73541B94271390F62AC670139D4C536089C553803E8AC` | P2.1 M3 选中框证据与验收（完成）：绘制链、精灵对象 0x5EE7A8、SystemPak PAKB 双变体根因（555 损坏/565=黄红六边形）、`pakdec-sheet.png` 解码对照、Frida A/B 加载状态验证、游戏内截图 `m3-final-hexagon.png` |
 | `M3-hexagon-fixed.png`（图） | 194,777 | `247791B10F03DEDEFE2B9FE33BD1572506D3808AAA93341CE878AEC47BD05F09` | M3 修复后的游戏内截图：选中「第3步兵师」后单位周围为**黄外框 + 红内框六边形**（4× 最近邻放大裁切） |
 | `M3-pakdec-sheet.png`（图） | 29,853 | `9D38788DF0CC1F3F5F99728CA8B9C8910D2E36D1D3A07CAD634E2C828B3AB387` | 从 `data1.mfm` 提取 PAKB 后按行 RLE 解码的 4 联对照：SelfFrame 565 半=黄/红六边形、555 半=横条（损坏）；CellFrame 565 半=黑色六边形 |
+| `P2.1-engdebt-7-12.txt` | 4,795 | `AD1E09D535AB76EFD9BFBF0EF1B5D993F640E3CD1E57C1FB84C4D1BF34352BCA` | P2.1 工程债 7–12 清理与逐项实测证据（2026-11-30）：M3 断言、TGS_DEBUG 收敛（GFX 0 vs 165 行）、日志 UTF-8+BOM、加载时机反证与逃生门、stub 语义化、补丁表指纹化 |
 
 ## 复现
 

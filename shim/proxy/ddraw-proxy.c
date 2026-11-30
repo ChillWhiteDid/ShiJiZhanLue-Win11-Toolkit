@@ -25,10 +25,43 @@
 #include <string.h>
 #include <stdlib.h>
 
-/* ---------------- 日志 ---------------- */
+/* ---------------- 日志（UTF-8，带 BOM） ---------------- */
 static HINSTANCE g_self = NULL;
 static FILE     *g_log = NULL;
 static LONG      g_inited = 0;
+
+/* 诊断总开关（工程债 #8）：只有 TGS_DEBUG=1 时，下面各细粒度诊断开关才生效。
+ * 这样正式运行完全不产生诊断日志/不装硬件断点，调试时一个变量全开。 */
+static int debug_enabled(void)
+{
+    static int v = -1;
+    if (v < 0) {
+        char b[8];
+        DWORD n = GetEnvironmentVariableA("TGS_DEBUG", b, (DWORD)sizeof(b));
+        v = (n == 1 && b[0] == '1') ? 1 : 0;
+    }
+    return v;
+}
+
+/* 工程债 #9：游戏侧路径/模块名来自 ANSI API（系统代码页），日志统一写 UTF-8；
+ * 这里把 ANSI 转成 UTF-8 再交给 pp()。环形缓冲够 pp() 单行内多次 %s 使用。 */
+static const char *ansi_to_utf8(const char *ansi)
+{
+    static char bufs[4][1024];
+    static int idx = 0;
+    char *out;
+    WCHAR wbuf[512];
+    int wlen;
+    out = bufs[idx = (idx + 1) & 3];
+    if (!ansi) return "";
+    wlen = MultiByteToWideChar(CP_ACP, 0, ansi, -1, wbuf, 512);
+    if (wlen <= 0 ||
+        WideCharToMultiByte(CP_UTF8, 0, wbuf, -1, out, 1023, NULL, NULL) <= 0) {
+        strncpy(out, ansi, 1023);
+        out[1023] = 0;
+    }
+    return out;
+}
 
 static void log_open(void)
 {
@@ -42,8 +75,15 @@ static void log_open(void)
         if (!p) return;
         strcpy(p + 1, "ddraw-proxy.log");
     }
-    g_log = fopen(path, "a");
-    if (g_log) fprintf(g_log, "=== ddraw-proxy(fake) attach pid=%lu ===\n", (unsigned long)GetCurrentProcessId());
+    g_log = fopen(path, "ab");
+    if (g_log) {
+        long sz;
+        fseek(g_log, 0, SEEK_END);
+        sz = ftell(g_log);
+        if (sz == 0) fwrite("\xEF\xBB\xBF", 1, 3, g_log);   /* UTF-8 BOM，便于记事本/PowerShell 正确识别 */
+        fprintf(g_log, "=== ddraw-proxy(fake) attach pid=%lu ===\n", (unsigned long)GetCurrentProcessId());
+        fflush(g_log);
+    }
 }
 
 static void pp(const char *fmt, ...)
@@ -121,14 +161,15 @@ static PFN_StretchDIBits g_stretchdibits = NULL;
 static PFN_GetWindowFromDC g_gwdc = NULL;
 static int g_dib_scaled_logged = 0;
 
-/* 诊断（M3 定位选中框绘制路径）：TGS_TRACE_OPS=1 时记录 surface 操作的调用点，
-   用来确认选中框是走 Lock 直写 / Blt / BltFast / GetDC 哪条路径、由哪段游戏代码发起。 */
+/* 诊断（M3 定位选中框绘制路径）：TGS_DEBUG=1 且 TGS_TRACE_OPS=1 时记录 surface 操作的
+   调用点，用来确认选中框是走 Lock 直写 / Blt / BltFast / GetDC 哪条路径、由哪段游戏代码发起。 */
 static int g_trace_ops = 0;
 static int g_trace_ops_read = 0;
 static long g_trace_ops_n = 0;
 #define TRACE_OPS_MAX 200000
 static int trace_ops_on(void)
 {
+    if (!debug_enabled()) return 0;          /* 工程债 #8：总开关关闭时零开销 */
     if (!g_trace_ops_read) {
         char b[8];
         DWORD n = GetEnvironmentVariableA("TGS_TRACE_OPS", b, (DWORD)sizeof(b));
@@ -289,6 +330,7 @@ static void watch_arm_surface(void *buf, long pitch, unsigned long w, unsigned l
 
 static int watch_marker_on(void)
 {
+    if (!debug_enabled()) return 0;          /* 工程债 #8：总开关关闭时不装任何硬件断点 */
     if (!g_watch_marker_read) {
         char b[8];
         DWORD n = GetEnvironmentVariableA("TGS_WATCH_MARKER", b, (DWORD)sizeof(b));
@@ -339,6 +381,7 @@ static void load_window_opts(void)
     if (n && n < (DWORD)sizeof(buf)) g_clip = (buf[0] == '1') ? 1 : 0;
     n = GetEnvironmentVariableA("TGS_DEBUG_BLIT", buf, (DWORD)sizeof(buf));
     if (n && n < (DWORD)sizeof(buf)) g_debug_blit = (buf[0] == '1') ? 1 : 0;
+    if (!debug_enabled()) g_debug_blit = 0;   /* 工程债 #8：BLIT 明细也归 TGS_DEBUG 总开关 */
     n = GetEnvironmentVariableA("TGS_DPI_AWARE", buf, (DWORD)sizeof(buf));
     if (n && n < (DWORD)sizeof(buf)) g_dpi_aware = (buf[0] == '1') ? 1 : 0;
     if (g_dpi_aware) apply_dpi_awareness();
@@ -548,27 +591,78 @@ static void *g_surf_vt[45];
 static void *g_clip_vt[9];
 static void *g_pal_vt[7];
 
-/* 通用 stub：按「参数个数（含 this）」生成，返回 DD_OK */
+/* 通用 stub 宏：仅用于「确实无事可做」的接口（返回 DD_OK）。
+ * 工程债 #11：有输出参数或语义上不支持的方法不再一律返回 DD_OK —— 见下方单独实现；
+ * 工程债 #8：stub 日志只在 TGS_DEBUG=1 时打印，正式运行不刷屏。 */
 #define A1 void*p1
 #define A2 A1,void*p2
 #define A3 A2,void*p3
 #define A4 A3,void*p4
 #define A5 A4,void*p5
 #define A6 A5,void*p6
-#define STUB(name,n) static HRESULT WINAPI name(A##n) { pp("  " #name " [stub->DD_OK]"); return DD_OK; }
+#define STUB(name,n) static HRESULT WINAPI name(A##n) { if (debug_enabled()) pp("  " #name " [stub->DD_OK]"); return DD_OK; }
 
+/* 无事可做、返回 DD_OK 即可的接口 */
 STUB(dd_Compact,1)
-STUB(dd_DuplicateSurface,3)
-STUB(dd_EnumSurfaces,5)
 STUB(dd_FlipToGDISurface,1)
-STUB(dd_GetFourCCCodes,3)
-STUB(dd_GetMonitorFrequency,2)
-STUB(dd_GetScanLine,2)
-STUB(dd_GetVerticalBlankStatus,2)
-STUB(dd_WaitForVerticalBlank,3)
-STUB(dd_GetSurfaceFromDC,3)
 STUB(dd_RestoreAllSurfaces,1)
-STUB(dd_GetDeviceIdentifier,3)
+STUB(dd_WaitForVerticalBlank,3)
+
+/* 有输出参数：给出合理默认值，避免调用方拿到未初始化内存 */
+static HRESULT WINAPI dd_GetFourCCCodes(void *p1, DWORD *num_codes, DWORD *codes)
+{
+    (void)p1; (void)codes;
+    if (debug_enabled()) pp("  dd_GetFourCCCodes -> 0 codes");
+    if (num_codes) *num_codes = 0;
+    return DD_OK;
+}
+static HRESULT WINAPI dd_GetMonitorFrequency(void *p1, DWORD *freq)
+{
+    (void)p1;
+    if (debug_enabled()) pp("  dd_GetMonitorFrequency -> 60 Hz");
+    if (freq) *freq = 60;                     /* 游戏只用来估算帧率/等待节奏 */
+    return DD_OK;
+}
+static HRESULT WINAPI dd_GetScanLine(void *p1, DWORD *line)
+{
+    (void)p1;
+    if (debug_enabled()) pp("  dd_GetScanLine -> 0");
+    if (line) *line = 0;
+    return DD_OK;
+}
+static HRESULT WINAPI dd_GetVerticalBlankStatus(void *p1, BOOL *in_vb)
+{
+    (void)p1;
+    if (debug_enabled()) pp("  dd_GetVerticalBlankStatus -> FALSE");
+    if (in_vb) *in_vb = FALSE;
+    return DD_OK;
+}
+
+/* 语义上不支持：如实返回 DDERR_UNSUPPORTED / DDERR_NOTFOUND，避免调用方误判 */
+static HRESULT WINAPI dd_DuplicateSurface(void *p1, void *p2, void *p3)
+{
+    (void)p1; (void)p2; (void)p3;
+    if (debug_enabled()) pp("  dd_DuplicateSurface -> DDERR_UNSUPPORTED");
+    return DDERR_UNSUPPORTED;
+}
+static HRESULT WINAPI dd_EnumSurfaces(void *p1, DWORD p2, void *p3, void *p4, void *p5)
+{
+    (void)p1; (void)p2; (void)p3; (void)p4; (void)p5;
+    if (debug_enabled()) pp("  dd_EnumSurfaces -> DDERR_UNSUPPORTED");
+    return DDERR_UNSUPPORTED;
+}
+static HRESULT WINAPI dd_GetSurfaceFromDC(void *p1, HDC p2, void *p3)
+{
+    (void)p1; (void)p2; (void)p3;
+    if (debug_enabled()) pp("  dd_GetSurfaceFromDC -> DDERR_NOTFOUND");
+    return DDERR_NOTFOUND;
+}
+static HRESULT WINAPI dd_GetDeviceIdentifier(void *p1, void *p2, DWORD p3)
+{
+    (void)p1; (void)p2; (void)p3;
+    if (debug_enabled()) pp("  dd_GetDeviceIdentifier -> DDERR_UNSUPPORTED");
+    return DDERR_UNSUPPORTED;                 /* 不知道结构体大小，宁可不写，避免踩内存 */
+}
 
 STUB(surf_AddAttachedSurface,2)
 STUB(surf_AddOverlayDirtyRect,2)
@@ -817,7 +911,7 @@ static void dump_surface_bmp(FakeSurf *s, const char *tag)
             fwrite(&ih, 1, sizeof(ih), f);
             for (y = s->h; y > 0; y--) fwrite(s->buf + (size_t)(y - 1) * s->pitch, 1, rw, f);
             fclose(f);
-            pp("  [dump] raw16 %s -> %s", tag, rawpath);
+            pp("  [dump] raw16 %s -> %s", tag, ansi_to_utf8(rawpath));
         }
     }
     row = (unsigned long)s->w * 3;
@@ -851,7 +945,7 @@ static void dump_surface_bmp(FakeSurf *s, const char *tag)
     }
     fclose(f);
     free(rowbuf);
-    pp("  [dump] %s frame=%lu -> %s", tag, s->frames, path);
+    pp("  [dump] %s frame=%lu -> %s", tag, s->frames, ansi_to_utf8(path));
 }
 
 static void dump_frame_bmp(FakeSurf *s)
@@ -2082,22 +2176,68 @@ static void patch_iat_createfilea(void)
  */
 static HMODULE g_hookmod = NULL;
 
-/* M3 修复（2026-11-30）：SystemPak 的 SelfFrame/CellFrame/RouteRed 三个 .pa1 是双变体 PAKB
- * 文件（565 数据在前半、555 数据在后半，加载器按显示模式二选一）。实测该文件的 555 变体
- * 解出来是整行红色横条（0x7C00），而 565 变体是完整的黄/红六边形；本机中间层是 555 呈现
- * 管线，游戏因此选中坏掉的 555 变体。这里把 3 个加载调用点传给 loader 的 mode 参数改成 0
- * （=选择 565 变体），不改全局 555/565 模式标志、不改 Tgs.exe 文件；565 的黄/红位型
- * （0xFFE0/0xF800）在 555 呈现管线下正好显示为黄/红。
- * TGS_SELF_565=0 可关闭本修复用于对比。 */
+/* ---------------- M3 补丁表（工程债 #12）：按目标指纹选站点 ----------------
+ * 补丁 = 对 Tgs.exe 代码段的定点字节替换；不同版本/发行版地址不同，所以补丁不硬编码在
+ * 函数体里，而是「目标指纹 → 站点表」，加新版本只加一条 profile，不改应用逻辑。
+ * 指纹 = PE TimeDateStamp + SizeOfImage（启动时从主模块头读取，不需要读文件）：
+ *   已知唯一版本：Tgs.exe 1999-05-08，368,640 B，SHA-256 79A76037…B309F
+ * 未命中任何指纹时只记日志、不写任何字节（安全失败）。
+ *
+ * M3 修复内容：SystemPak 的 SelfFrame/CellFrame/RouteRed 是双变体 PAKB（565 数据在前半、
+ * 555 数据在后半，加载器按显示模式二选一）。实测 SelfFrame 的 555 变体解出来是整行红色横条
+ * （0x7C00），565 变体是完整的黄/红六边形；本机中间层是 555 呈现管线，游戏因此选中坏掉的
+ * 555 变体。补丁把 SelfFrame 加载调用点传给 loader 的 mode 参数改成 0（= 选 565 变体），
+ * 不改全局 555/565 模式标志、不改 Tgs.exe 文件；565 的黄/红位型（0xFFE0/0xF800）在 555
+ * 呈现管线下正好显示为黄/红。TGS_SELF_565=0 可关闭本修复用于对比。 */
+typedef struct {
+    unsigned long  rva;        /* 相对主模块基址的偏移（文件 RVA；VA = ImageBase + RVA） */
+    unsigned char  orig[8];    /* 写前核对的原始字节 */
+    unsigned char  pat[8];     /* 目标字节 */
+    int            len;
+    const char    *note;
+} patch_site;
+
+typedef struct {
+    const char       *label;
+    unsigned long     time_date_stamp;
+    unsigned long     size_of_image;
+    const patch_site *sites;
+    int               count;
+} target_profile;
+
+static const patch_site k_self565_sites[] = {
+    { 0x3CF56UL,
+      { 0xA1, 0xC4, 0x82, 0x45, 0x00, 0x90 },
+      { 0x31, 0xC0, 0x90, 0x90, 0x90, 0x90 },
+      5, "SelfFrame.pa1 加载 mode -> 0（选 PAKB 565 半）" }
+};
+
+static const target_profile k_targets[] = {
+    { "Tgs.exe 1999-05-08 / 368,640 B", 0x37340BEBUL, 0x206000UL,
+      k_self565_sites, (int)(sizeof(k_self565_sites) / sizeof(k_self565_sites[0])) }
+};
+
+/* 读主模块 PE 头里的 TimeDateStamp / SizeOfImage（用于选补丁 profile） */
+static int read_module_pe_id(unsigned long *ts, unsigned long *img)
+{
+    unsigned char *b = (unsigned char *)GetModuleHandleA(NULL);
+    unsigned long pe;
+    if (!b || b[0] != 'M' || b[1] != 'Z') return 0;
+    pe = *(unsigned long *)(b + 0x3C);
+    if (pe > 0x1000) return 0;
+    if (b[pe] != 'P' || b[pe + 1] != 'E' || b[pe + 2] != 0 || b[pe + 3] != 0) return 0;
+    *ts = *(unsigned long *)(b + pe + 8);
+    *img = *(unsigned long *)(b + pe + 24 + 56);
+    return 1;
+}
+
 static void patch_systempak_565(void)
 {
-    static const struct { unsigned long va; unsigned char orig[6]; unsigned char pat[6]; int len; } sites[1] = {
-        { 0x3CF56UL, { 0xA1,0xC4,0x82,0x45,0x00,0x90 }, { 0x31,0xC0,0x90,0x90,0x90,0x90 }, 5 }
-    };
     char env[8];
     DWORD n;
-    int i, done = 0, total = (int)(sizeof(sites)/sizeof(sites[0]));
-    DWORD_PTR base = (DWORD_PTR)GetModuleHandleA(NULL);
+    unsigned long ts = 0, img = 0;
+    const target_profile *tp = NULL;
+    int i, done = 0;
 
     if (!g_log) log_open();
     n = GetEnvironmentVariableA("TGS_SELF_565", env, (DWORD)sizeof(env));
@@ -2105,23 +2245,42 @@ static void patch_systempak_565(void)
         pp("M3: SystemPak 565 变体补丁被 TGS_SELF_565=0 关闭");
         return;
     }
-    for (i = 0; i < total; i++) {
-        unsigned char *p = (unsigned char *)(base + sites[i].va);
+    if (!read_module_pe_id(&ts, &img)) {
+        pp("M3: 无法读取主模块 PE 头，跳过补丁（安全失败）");
+        return;
+    }
+    for (i = 0; i < (int)(sizeof(k_targets) / sizeof(k_targets[0])); i++) {
+        if (k_targets[i].time_date_stamp == ts && k_targets[i].size_of_image == img) {
+            tp = &k_targets[i];
+            break;
+        }
+    }
+    if (!tp) {
+        pp("M3: 补丁表无匹配目标（TimeDateStamp=0x%lX SizeOfImage=0x%lX），跳过",
+           (unsigned long)ts, (unsigned long)img);
+        return;
+    }
+    pp("M3: 目标识别 %s（TimeDateStamp=0x%lX SizeOfImage=0x%lX）",
+       tp->label, (unsigned long)ts, (unsigned long)img);
+    for (i = 0; i < tp->count; i++) {
+        unsigned char *p = (unsigned char *)((DWORD_PTR)GetModuleHandleA(NULL) + tp->sites[i].rva);
         DWORD old;
-        if (memcmp(p, sites[i].orig, sites[i].len) != 0) {
-            pp("M3: 补丁点 0x%lX 原字节不符，跳过", sites[i].va);
+        if (memcmp(p, tp->sites[i].orig, tp->sites[i].len) != 0) {
+            pp("M3: 补丁点 RVA 0x%lX 原字节不符，跳过（%s）",
+               (unsigned long)tp->sites[i].rva, tp->sites[i].note);
             continue;
         }
-        if (!VirtualProtect(p, sites[i].len, PAGE_EXECUTE_READWRITE, &old)) {
-            pp("M3: 补丁点 0x%lX VirtualProtect 失败 err=%lu", sites[i].va, (unsigned long)GetLastError());
+        if (!VirtualProtect(p, tp->sites[i].len, PAGE_EXECUTE_READWRITE, &old)) {
+            pp("M3: 补丁点 RVA 0x%lX VirtualProtect 失败 err=%lu",
+               (unsigned long)tp->sites[i].rva, (unsigned long)GetLastError());
             continue;
         }
-        memcpy(p, sites[i].pat, sites[i].len);
-        VirtualProtect(p, sites[i].len, old, &old);
-        FlushInstructionCache(GetCurrentProcess(), p, sites[i].len);
+        memcpy(p, tp->sites[i].pat, tp->sites[i].len);
+        VirtualProtect(p, tp->sites[i].len, old, &old);
+        FlushInstructionCache(GetCurrentProcess(), p, tp->sites[i].len);
         done++;
     }
-    pp("M3: SystemPak 565 变体补丁已应用 %d/%d 处（仅 SelfFrame）", done, total);
+    pp("M3: SystemPak 565 变体补丁已应用 %d/%d 处（仅 SelfFrame）", done, tp->count);
 }
 
 static void hookmod_load(void)
@@ -2150,37 +2309,65 @@ static void hookmod_load(void)
         }
         p = strrchr(path, '\\');
         if (!p) {
-            pp("hook module: bad ddraw.dll path '%s'", path);
+            pp("hook module: bad ddraw.dll path '%s'", ansi_to_utf8(path));
             return;
         }
         strcpy(p + 1, "tgs-hook.dll");
     }
     m = LoadLibraryA(path);
     if (!m) {
-        pp("hook module: LoadLibrary failed '%s' err=%lu", path, (unsigned long)GetLastError());
+        pp("hook module: LoadLibrary failed '%s' err=%lu", ansi_to_utf8(path), (unsigned long)GetLastError());
         return;
     }
     g_hookmod = m;
     init = (PFN_INIT)GetProcAddress(m, "TgsHook_Init");
     if (!init) {
-        pp("hook module: '%s' has no TgsHook_Init export", path);
+        pp("hook module: '%s' has no TgsHook_Init export", ansi_to_utf8(path));
         return;
     }
-    pp("hook module: loaded '%s' (%p), TgsHook_Init -> %d", path, (void *)m, init());
+    pp("hook module: loaded '%s' (%p), TgsHook_Init -> %d", ansi_to_utf8(path), (void *)m, init());
+}
+
+/* 工程债 #10：逻辑层加载时机（已评估，含逃生门）。
+ * 约束（实测，2026-11-30）：游戏在 DirectDraw 初始化**之前**就调用 GetSystemMetrics
+ *   （日志：t=2087718 forced screen；t=2091796 DirectDrawCreate），所以若把逻辑层推迟到
+ *   「首次 DDraw 导出调用」再加载，M2 的 GetSystemMetrics 链式 hook 会漏掉启动期调用
+ *   （hook-smoke 实测：拦截 0 次，4 条断言 FAIL）。
+ * 因此默认仍在 DllMain 里加载（早于任何游戏代码），风险用以下事实控制：
+ *   - 被加载的 tgs-hook.dll 的 DllMain 只保存 hInstance，不做 LoadLibrary/建线程/等待；
+ *   - TgsHook_Init 只调用 GetModuleHandle/GetProcAddress/VirtualProtect 等，不触发新 DLL 加载；
+ *   - 加载/初始化失败一律只写日志，游戏照常运行。
+ * 逃生门 TGS_HOOK_LAZY=1：改为「首次 DDraw 导出调用时加载」。适合排查 DllMain 加载问题时使用，
+ *   代价是启动早期的 GetSystemMetrics 不经过逻辑层（呈现层自己的解析仍生效）。 */
+static void init_once(void)
+{
+    if (InterlockedCompareExchange(&g_inited, 1, 0) != 0) return;
+    log_open();
+    vts_init();
+    hookmod_load();
 }
 
 BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID reserved)
 {
     (void)reserved;
     if (reason == DLL_PROCESS_ATTACH) {
+        char early[8];
+        DWORD n;
         g_self = inst;
         DisableThreadLibraryCalls(inst);
         load_scale();
         load_force_screen();
         load_window_opts();
         patch_iat_createfilea();
-        hookmod_load();
+        /* 纯内存操作（PE 头读取 + VirtualProtect + 写字节），不涉及 LoadLibrary，DllMain 里安全 */
         patch_systempak_565();
+        n = GetEnvironmentVariableA("TGS_HOOK_LAZY", early, (DWORD)sizeof(early));
+        if (n == 1 && early[0] == '1') {
+            if (!g_log) log_open();
+            pp("hook module: TGS_HOOK_LAZY=1，延迟到首次 DDraw 调用（启动早期 GetSystemMetrics 不经过逻辑层）");
+        } else {
+            hookmod_load();
+        }
     }
     return TRUE;
 }
@@ -2216,7 +2403,7 @@ static void log_stack(const char *tag)
         char path[MAX_PATH] = "";
         if (VirtualQuery(frames[i], &mbi, sizeof(mbi)) != 0)
             GetModuleFileNameA((HMODULE)mbi.AllocationBase, path, MAX_PATH);
-        pp("    #%u %p %s+0x%lX", (unsigned)i, frames[i], path,
+        pp("    #%u %p %s+0x%lX", (unsigned)i, frames[i], ansi_to_utf8(path),
            (unsigned long)((DWORD_PTR)frames[i] - (DWORD_PTR)mbi.AllocationBase));
     }
 }
@@ -2234,7 +2421,7 @@ static int call_from_game(void *return_address)
     /* DWM8And16BitMitigation 的 shim 会把游戏的 DirectDrawCreate 转到 apphelp.dll 的 thunk：
      * 实测调用栈/行为证明它就是游戏那次调用，必须同样返回假对象，否则游戏拿到真 ddraw 又失败。 */
     if (strstr(path, "apphelp.dll") || strstr(path, "APPHELP.DLL")) game = 1;
-    pp("  caller ret=%p module='%s' -> %s", return_address, path, game ? "GAME/SHIM(fake)" : "非游戏(转发真 ddraw)");
+    pp("  caller ret=%p module='%s' -> %s", return_address, ansi_to_utf8(path), game ? "GAME/SHIM(fake)" : "非游戏(转发真 ddraw)");
     if (!game) log_stack("非游戏调用");
     return game;
 }
@@ -2258,7 +2445,7 @@ __declspec(dllexport) HRESULT WINAPI DirectDrawCreate(GUID *lpGUID, LPDIRECTDRAW
 {
     void *ret = __builtin_return_address(0);
     int game;
-    if (InterlockedCompareExchange(&g_inited, 1, 0) == 0) { log_open(); vts_init(); }
+    init_once();
     game = call_from_game(ret);
     if (game) return fake_create(lpGUID, lplpDD, pUnkOuter);
     {
@@ -2273,7 +2460,7 @@ __declspec(dllexport) HRESULT WINAPI DirectDrawCreate(GUID *lpGUID, LPDIRECTDRAW
 __declspec(dllexport) HRESULT WINAPI DirectDrawCreateEx(GUID *lpGUID, LPVOID *lplpDD, REFIID iid, IUnknown *pUnkOuter)
 {
     void *ret = __builtin_return_address(0);
-    if (InterlockedCompareExchange(&g_inited, 1, 0) == 0) { log_open(); vts_init(); }
+    init_once();
     if (call_from_game(ret)) return fake_create(lpGUID, (LPDIRECTDRAW *)lplpDD, pUnkOuter);
     {
         typedef HRESULT (WINAPI *F)(GUID *, LPVOID *, REFIID, IUnknown *);
@@ -2287,6 +2474,7 @@ __declspec(dllexport) HRESULT WINAPI DirectDrawCreateEx(GUID *lpGUID, LPVOID *lp
 __declspec(dllexport) HRESULT WINAPI DirectDrawCreateClipper(DWORD flags, LPDIRECTDRAWCLIPPER *out, IUnknown *outer)
 {
     typedef HRESULT (WINAPI *F)(DWORD, LPDIRECTDRAWCLIPPER *, IUnknown *);
+    init_once();
     real_load();
     pp("DirectDrawCreateClipper -> 转发给系统 ddraw");
     if (!g_real_create_clipper) return E_FAIL;
@@ -2296,6 +2484,7 @@ __declspec(dllexport) HRESULT WINAPI DirectDrawCreateClipper(DWORD flags, LPDIRE
 __declspec(dllexport) HRESULT WINAPI DirectDrawEnumerateA(LPDDENUMCALLBACKA cb, LPVOID ctx)
 {
     typedef HRESULT (WINAPI *F)(LPDDENUMCALLBACKA, LPVOID);
+    init_once();
     real_load();
     if (!g_real_enum_a) return E_FAIL;
     return ((F)g_real_enum_a)(cb, ctx);
@@ -2304,6 +2493,7 @@ __declspec(dllexport) HRESULT WINAPI DirectDrawEnumerateA(LPDDENUMCALLBACKA cb, 
 __declspec(dllexport) HRESULT WINAPI DirectDrawEnumerateW(LPDDENUMCALLBACKW cb, LPVOID ctx)
 {
     typedef HRESULT (WINAPI *F)(LPDDENUMCALLBACKW, LPVOID);
+    init_once();
     real_load();
     if (!g_real_enum_w) return E_FAIL;
     return ((F)g_real_enum_w)(cb, ctx);
@@ -2312,6 +2502,7 @@ __declspec(dllexport) HRESULT WINAPI DirectDrawEnumerateW(LPDDENUMCALLBACKW cb, 
 __declspec(dllexport) HRESULT WINAPI DirectDrawEnumerateExA(LPDDENUMCALLBACKEXA cb, LPVOID ctx, DWORD flags)
 {
     typedef HRESULT (WINAPI *F)(LPDDENUMCALLBACKEXA, LPVOID, DWORD);
+    init_once();
     real_load();
     if (!g_real_enum_ex_a) return E_FAIL;
     return ((F)g_real_enum_ex_a)(cb, ctx, flags);
@@ -2320,6 +2511,7 @@ __declspec(dllexport) HRESULT WINAPI DirectDrawEnumerateExA(LPDDENUMCALLBACKEXA 
 __declspec(dllexport) HRESULT WINAPI DirectDrawEnumerateExW(LPDDENUMCALLBACKEXW cb, LPVOID ctx, DWORD flags)
 {
     typedef HRESULT (WINAPI *F)(LPDDENUMCALLBACKEXW, LPVOID, DWORD);
+    init_once();
     real_load();
     if (!g_real_enum_ex_w) return E_FAIL;
     return ((F)g_real_enum_ex_w)(cb, ctx, flags);

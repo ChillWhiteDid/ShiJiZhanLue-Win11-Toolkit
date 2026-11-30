@@ -1,0 +1,84 @@
+﻿# P2.1 工程债 7–12 清理与验收（2026-11-30）
+
+目标：把 P2.1 遗留的 6 项工程债处理掉，并逐项给出可复现的运行时证据。
+约束：不修改 Tgs.exe（SHA-256 79A76037…B309F）；不改游戏行为；不提交（等确认）。
+
+构建产物（本次最终）：
+  bin\ddraw.dll    SHA-256 5F62CDE79107F520B07A82F3446AF738FD6B4F0947BFC7436AD284400389A5DA
+  bin\tgs-hook.dll SHA-256 0DA520313BEBC8C82FA2A8C4F62CF0EA620414ECC58AE08C51B3A33433F540B8
+
+## #7 M3 自动化断言
+
+`tools\hook-smoke.ps1` 新增 2 条断言：
+  - `M3 补丁目标指纹识别完成（TimeDateStamp/SizeOfImage）` ← 匹配代理日志 `M3: 目标识别`
+  - `M3 选中框补丁已应用（SelfFrame → PAKB 565 半）`   ← 匹配 `M3: SystemPak 565 变体补丁已应用 1/1`
+
+实测（正向）：15 条断言全 PASS；反向（-NoHook）：ALL PASS。
+此前 M3 只有人工截图验收，现在改坏补丁会直接 FAIL。
+
+## #8 诊断开关收敛（TGS_DEBUG 总开关）
+
+实现：`TGS_TRACE_OPS` / `TGS_WATCH_MARKER` / `TGS_DEBUG_BLIT`（代理）与
+`TGS_HOOK_TRACE_GFX`（逻辑层）都要求 `TGS_DEBUG=1`；stub 日志也只在调试时打印。
+`tools\start-game.ps1 -DebugBlit` 会自动置 `TGS_DEBUG=1`。
+
+实测：
+  A) 只设 TGS_HOOK_TRACE_GFX=1（无 TGS_DEBUG）→ tgs-hook.log 中 GFX 行数 = 0
+  B) TGS_HOOK_TRACE_GFX=1 + TGS_DEBUG=1        → GFX 行数 = 165
+  正式运行（无 TGS_DEBUG）ddraw-proxy.log 中：stub 行 0 / TRACE 行 0 / WATCH 行 0
+
+## #9 ddraw-proxy.log 编码统一 UTF-8
+
+实现：日志文件以 `ab` 打开，空文件先写 UTF-8 BOM；新增 `ansi_to_utf8()` 包装
+`GetModuleFileNameA` 等 ANSI 路径；所有含 %s 路径的日志行都过转换。
+实测：文件头 BOM = True；按 UTF-8 读取，中文与含中文的路径正常显示（此前为乱码）。
+读取端 `hook-smoke.ps1` 的 `Read-ProxyNewLog` 本就用 `StreamReader(UTF8)`，无需改动。
+
+## #10 逻辑层加载时机（评估 + 逃生门）
+
+实测时序（代理日志，同一局）：
+  t=2087718  forced screen 1024x768 (GetSystemMetrics idx=0)   ← 游戏已调用 GSM
+  t=2091796  DirectDrawCreate -> fake IDirectDraw4             ← 才到 DDraw 初始化
+即：游戏在 DirectDraw 初始化**之前**就查询屏幕尺寸。
+
+反证：把逻辑层改成「首次 DDraw 调用时加载」后，hook-smoke 结果：
+  分辨率覆盖已作用于屏幕类索引  FAIL
+  GetSystemMetrics 真实调用被接住 FAIL（拦截 0 次）
+  链式生效 idx=0/idx=1         FAIL
+→ 延迟加载会漏掉 M2 链式 hook，不可默认采用。
+
+结论与处理：
+  - 默认保留 DllMain 早加载（必须在游戏代码前完成 hook）；
+  - 风险控制：tgs-hook.dll 的 DllMain 只保存 hInstance；TgsHook_Init 只用
+    GetModuleHandle/GetProcAddress/VirtualProtect，不触发新 DLL 加载；失败只写日志；
+  - 新增逃生门 `TGS_HOOK_LAZY=1`：改为首次 DDraw 调用时加载。
+    实测日志：`hook module: TGS_HOOK_LAZY=1，延迟到首次 DDraw 调用（启动早期 GetSystemMetrics 不经过逻辑层）`，
+    随后在 `DirectDrawCreate` 前完成 `hook module: loaded ... TgsHook_Init -> 0`，游戏存活正常。
+
+## #11 DDraw stub 语义化
+
+本作实测从不调用这些方法（历史日志 stub 调用计数 0），因此本次只按语义分化，行为不变：
+  GetFourCCCodes → 写 0 个、DD_OK        GetMonitorFrequency → 写 60、DD_OK
+  GetScanLine → 写 0、DD_OK              GetVerticalBlankStatus → 写 FALSE、DD_OK
+  DuplicateSurface / EnumSurfaces / GetDeviceIdentifier → DDERR_UNSUPPORTED
+  GetSurfaceFromDC → DDERR_NOTFOUND
+  Compact / FlipToGDISurface / RestoreAllSurfaces / WaitForVerticalBlank → DD_OK
+
+## #12 M3 补丁表版本化
+
+实现：`patch_site{ rva, orig[8], pat[8], len, note }` + `target_profile{ label, TimeDateStamp,
+SizeOfImage, sites, count }`；启动时从主模块 PE 头读指纹并选 profile；未命中则只记日志、不写字节。
+本作 profile：TimeDateStamp=0x37340BEB、SizeOfImage=0x206000、站点 RVA 0x3CF56（5 字节，
+`A1 C4 82 45 00` → `31 C0 90 90 90`）。
+
+实测日志：
+  M3: 目标识别 Tgs.exe 1999-05-08 / 368,640 B（TimeDateStamp=0x37340BEB SizeOfImage=0x206000）
+  M3: SystemPak 565 变体补丁已应用 1/1 处（仅 SelfFrame）
+
+## 7. 回归验收
+
+- `tools\hook-smoke.ps1 -Force`        → 15/15 PASS（含新增 2 条 M3 断言），exit 0
+- `tools\hook-smoke.ps1 -NoHook -Force`→ ALL PASS，exit 0
+- 进关 + 选中单位截图复验（`out\p1\m2m3\m3-engdebt-recheck.png`）：
+  选中框六边形区域 yellow=103（与修复前基线 103 一致），红内框、路线、HP 条正常
+- `Tgs.exe` SHA-256 = 79A7603788438D8AABCF3E1922F319EA00A1D86E80F077DCCFB346A3822B309F（未变）

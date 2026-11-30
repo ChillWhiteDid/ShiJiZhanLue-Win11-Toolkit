@@ -400,7 +400,6 @@ if ($Screen) {
     $env:TGS_BORDER = if ($Border) { '1' } else { '0' }
     $env:TGS_CENTER = if ($Center) { '1' } else { '0' }
     $env:TGS_CLIP = if ($Clip) { '1' } else { '0' }
-    if ($DebugBlit) { $env:TGS_DEBUG_BLIT = '1' } else { Remove-Item Env:TGS_DEBUG_BLIT -ErrorAction SilentlyContinue }
     if ($DpiAware) { $env:TGS_DPI_AWARE = '1' } else { Remove-Item Env:TGS_DPI_AWARE -ErrorAction SilentlyContinue }
     Log ("强制游戏分辨率: " + $Screen + "，画面放大: " + $Scale + " 倍（窗口 " + ($gameW * $Scale) + "x" + ($gameH * $Scale) + " 逻辑像素），边框=" + $Border + "，居中=" + $Center + "，鼠标限制=" + $Clip)
 } else {
@@ -411,6 +410,14 @@ if ($Screen) {
     Remove-Item Env:TGS_CENTER -ErrorAction SilentlyContinue
     Remove-Item Env:TGS_CLIP -ErrorAction SilentlyContinue
     Log '未强制游戏分辨率（使用桌面虚拟分辨率）'
+}
+# 工程债 #8：诊断开关统一受 TGS_DEBUG=1 总开关约束（-DebugBlit 自动打开总开关）
+if ($DebugBlit) {
+    $env:TGS_DEBUG = '1'
+    $env:TGS_DEBUG_BLIT = '1'
+} else {
+    Remove-Item Env:TGS_DEBUG -ErrorAction SilentlyContinue
+    Remove-Item Env:TGS_DEBUG_BLIT -ErrorAction SilentlyContinue
 }
 # 逻辑层 hook 模块开关（tgs-hook.dll）：-NoHook 时用环境变量禁用（双保险：也已移除 DLL）
 if ($NoHook) {

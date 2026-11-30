@@ -1,15 +1,16 @@
 ﻿#requires -Version 5.1
 <#
-  hook-smoke.ps1 — M1 逻辑层 hook 模块（tgs-hook.dll）自检
+  hook-smoke.ps1 — P2.1 逻辑层 hook 模块（tgs-hook.dll）自检（M1 + M2 + M3）
 
   用途：启动原版 Tgs.exe（ddraw.dll 代理 + tgs-hook.dll），运行 N 秒后检查
-        tgs-hook.log 是否满足 M1 验收条件：
+        tgs-hook.log / ddraw-proxy.log 是否满足验收条件：
           1. hook 模块被代理加载并写入版本横幅；
           2. 目标校验 PASS（Tgs.exe 版本指纹一致）；
           3. inline patch / vtable hook 引擎自检 PASS；
           4. GetSystemMetrics 链式 hook 已叠在 ddraw 代理之上，且真实调用被接住
-             （代理强制 1024x768 -> 返回 1024/768）；
-          5. 指定秒数内游戏进程存活（M1 不改变游戏行为）。
+             （代理强制 1024x768 -> 返回 1024/768）；            ← M2
+          5. M3 选中框补丁：代理识别目标指纹并应用 SelfFrame 565 变体补丁 1/1 处  ← M3
+          6. 指定秒数内游戏进程存活（hook 不改变游戏行为）。
         加 -NoHook 时做反向验收：不加载 hook 模块、游戏仍存活、代理日志记录已禁用。
 
   用法：
@@ -143,6 +144,9 @@ if (-not $NoHook) {
     Assert ($gsm -ge 1) 'GetSystemMetrics 真实调用被接住' ('拦截 ' + $gsm + ' 次')
     Assert ($text -match 'GetSystemMetrics\(idx=0\) -> 1024') '链式生效：idx=0 经代理返回 1024'
     Assert ($text -match 'GetSystemMetrics\(idx=1\) -> 768') '链式生效：idx=1 经代理返回 768'
+    # 工程债 #7：M3 选中框补丁的自动化断言（此前只靠人工截图验收）
+    Assert ($proxyNew -match 'M3: 目标识别') 'M3 补丁目标指纹识别完成（TimeDateStamp/SizeOfImage）'
+    Assert ($proxyNew -match 'M3: SystemPak 565 变体补丁已应用 1/1') 'M3 选中框补丁已应用（SelfFrame → PAKB 565 半）'
 } else {
     Assert (-not (Test-Path $hookLog)) 'NoHook：未生成 tgs-hook.log'
     $proxyNew = Read-ProxyNewLog
