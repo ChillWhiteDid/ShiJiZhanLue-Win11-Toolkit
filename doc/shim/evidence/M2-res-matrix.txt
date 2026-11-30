@@ -1,0 +1,41 @@
+﻿# M2 分辨率矩阵验收（2026-11-29，Windows 11 本机）
+
+构建：
+  bin\ddraw.dll    SHA-256 5489D67EC30178786FC2E6560FFD6E1BCE55C5FF30D15C0C4CE24D03053C49B3
+                   （M2 后追加了 M3 诊断开关，默认关闭；本矩阵实测构建为 1163CF27…）
+  bin\tgs-hook.dll SHA-256 0B74C0F6A4E41CA787A3734E9431C9190126165349E0CA1B7ACD6F4A3A906AFF
+目标：
+  Tgs.exe 368,640 B  SHA-256 79A7603788438D8AABCF3E1922F319EA00A1D86E80F077DCCFB346A3822B309F（未修改）
+
+机制（M2）：
+  - 逻辑层（tgs-hook.dll）读取 TGS_RES（缺省回退 TGS_SCREEN），在 GetSystemMetrics 链式 hook 中
+    覆盖屏幕类索引（0/16/78/61 返回宽，1/17/79/62 返回高），范围 320x240..4096x4096，日志记录
+    “分辨率策略: 采用 WxH（来源 …）”与“分辨率策略生效: GetSystemMetrics(idx=…)”。
+  - 呈现层（ddraw.dll）load_force_screen 读 TGS_RES（回退 TGS_SCREEN），保证表面尺寸/窗口定位/
+    鼠标坐标换算与逻辑层使用同一分辨率。
+  - tools\start-game.ps1 同时设置 TGS_SCREEN 与 TGS_RES。
+
+验收命令与结果：
+  1) tools\hook-smoke.ps1 -Force
+     → ALL PASS（含新增 2 条 M2 断言：分辨率策略生效、分辨率覆盖作用于屏幕类索引）
+  2) out\tmp\m2-res-test.ps1（TGS_RES 驱动；进入关卡后截图）
+     640x480   alive=True   out\p1\m2m3\m2b-640x480.png
+     1024x768  alive=True   out\p1\m2m3\m2b-1024x768.png
+     1280x720  alive=True   out\p1\m2m3\m2b-1280x720.png
+     1920x1080 alive=True   out\p1\m2m3\m2b-1920x1080.png
+
+观察（截图，out\p1\m2m3\m2b-*.png）：
+  - 1280x720 / 1920x1080 均能进入关卡地图；顶部状态栏跨满宽度、右侧按钮贴右；地图视口随分辨率
+    扩展；底部左侧单位名册/命令栏按 640 固定设计宽绘制，右侧为原版蓝灰背景区（与 1024x768 的
+    原版行为一致，非中间层黑边/错位）。
+  - 640x480 基线正常（原版设计分辨率）。
+  - TGS_RES 路径日志（摘录）：
+    分辨率策略: 采用 1280x720（来源 TGS_RES，宽高比 1.78）
+    分辨率策略生效: GetSystemMetrics(idx=0) -> 1280（16:9=是）
+    分辨率策略: 采用 1920x1080（来源 TGS_RES，宽高比 1.78）
+    分辨率策略生效: GetSystemMetrics(idx=0) -> 1920（16:9=是）
+
+限制 / 未知：
+  - 1920x1080 为软件渲染+软件转换呈现，CPU 占用明显高于 1024x768（[推断]，未做帧率量化）。
+  - 未实现窗口整屏缩放（TGS_SCALE 仍为 1）；高分辨率下窗口即分辨率尺寸。
+  - 蓝底背景区随宽屏增大属原版 UI 设计行为，未做中间层填充。

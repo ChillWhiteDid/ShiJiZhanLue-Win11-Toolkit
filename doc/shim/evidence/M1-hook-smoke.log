@@ -1,0 +1,89 @@
+﻿# M1 hook 模块验收证据（2026-11-29，Windows 11 本机）
+
+目标: Tgs.exe 368,640 B, SHA-256 79A7603788438D8AABCF3E1922F319EA00A1D86E80F077DCCFB346A3822B309F
+构建:
+  bin\ddraw.dll    SHA-256 EF4290E35389D5E88C3B5C128244B70C80D0ED72297F00AB2D6A00F5EAD210C0  (含 hook 模块加载器)
+  bin\tgs-hook.dll SHA-256 98B8804CACD7FA3ADE9873D40F112D24EE45E58F79687C56B1804D6FB8C34DFD  (M1 骨架)
+命令:
+  build\build-hook.bat
+  build\build-proxy.bat
+  tools\hook-smoke.ps1 -Force
+  tools\hook-smoke.ps1 -NoHook -Force
+  out\tmp\run-scenario.ps1 -Out out\p1\selcmp\m1-scenario.png   (进入沙漠之狐，alive=True)
+说明: tgs-hook.log 为 UTF-8；ddraw-proxy.log 由代理写入（中文路径为系统 ANSI，本文件已把路径替换为 <游戏目录>）。
+
+## 1. tgs-hook.log（正向运行，链式 hook 生效）
+
+=== tgs-hook 0.1.0-M1 attach pid=8804 t=88774468 ===
+[88774468] [tid=14092] === tgs-hook 0.1.0-M1 初始化开始 (pid=8804, debug=0) ===
+[88774468] [tid=14092] 目标进程: C:\Users\songw\Documents\Repository\REA\世纪战略\ShiJiZhanLue-Win11-Toolkit\out\game\Tgs.exe (pid=8804, base=00400000)
+[88774468] [tid=14092] 目标校验 PASS: Tgs.exe 368,640 B / TimeDateStamp 0x37340BEB / 3 段代码签名一致
+[88774468] [tid=14092] inline patch @00780001: 4 字节已写入
+[88774468] [tid=14092] inline patch @00780001: 4 字节已写入
+[88774468] [tid=14092] 自检 inline patch: r1=1(期望1) r2=2(期望2) r3=1(期望1) -> PASS
+[88774468] [tid=14092] vtable hook [001af5fc+0]: 74271500 -> 74271510
+[88774468] [tid=14092] 自检 vtable hook: rc=0 orig=74271500(期望74271500) call=22(期望22) -> PASS
+[88774468] [tid=14092] IAT hook USER32.dll!GetSystemMetrics @0044a1e0: 744f19c0 -> 742728e0
+[88774468] [tid=14092] 示范 hook 已安装: 原地址=744f19c0, user32 原函数=764b4ae0, 链式=是（已叠在 ddraw 代理 hook 之上）
+[88774468] [tid=14092] M1 骨架就绪：目标校验 + IAT/inline/vtable 引擎 + 示范链式 hook
+[88774484] [tid=14092] 示范 hook GetSystemMetrics(idx=0) -> 1024  [call #1, 链式: 代理 -> user32]
+[88774484] [tid=14092] 示范 hook GetSystemMetrics(idx=1) -> 768  [call #2, 链式: 代理 -> user32]
+
+## 2. tools\hook-smoke.ps1 正向（ALL PASS）
+
+[22:16:29.429] hook-smoke.ps1 开始
+[22:16:29.476] 游戏目录: C:\Users\songw\Documents\Repository\REA\世纪战略\ShiJiZhanLue-Win11-Toolkit\out\game
+[22:16:29.625] Tgs.exe SHA256 = 79A7603788438D8AABCF3E1922F319EA00A1D86E80F077DCCFB346A3822B309F
+[22:16:29.645] PASS Tgs.exe 哈希与原版一致（未被修改）  (79A7603788438D8AABCF3E1922F319EA00A1D86E80F077DCCFB346A3822B309F)
+[22:16:29.655] ddraw.dll SHA256 = EF4290E35389D5E88C3B5C128244B70C80D0ED72297F00AB2D6A00F5EAD210C0
+[22:16:29.670] tgs-hook.dll SHA256 = 98B8804CACD7FA3ADE9873D40F112D24EE45E58F79687C56B1804D6FB8C34DFD
+[22:16:29.742] 已启动 Tgs.exe pid=8804，运行 12 秒 ...
+[22:16:41.784] PASS 游戏进程存活 12 秒（M1 不改变行为）  (alive=True)
+[22:16:41.796] 已结束游戏进程
+[22:16:41.963] PASS 代理记录了加载 hook 模块
+[22:16:41.973] PASS 代理调用 TgsHook_Init 返回 0（初始化成功）
+[22:16:41.984] PASS hook 模块被加载并写入版本横幅
+[22:16:41.988] PASS 目标校验 PASS（Tgs.exe 指纹一致）
+[22:16:41.994] PASS inline patch 引擎自检 PASS
+[22:16:42.010] PASS vtable hook 引擎自检 PASS
+[22:16:42.018] PASS GetSystemMetrics 链式 hook 已叠在 ddraw 代理之上
+[22:16:42.038] PASS GetSystemMetrics 真实调用被接住  (拦截 2 次)
+[22:16:42.044] PASS 链式生效：idx=0 经代理返回 1024
+[22:16:42.049] PASS 链式生效：idx=1 经代理返回 768
+[22:16:42.057] 结果: ALL PASS
+[22:16:42.063] 日志: C:\Users\songw\Documents\Repository\REA\世纪战略\ShiJiZhanLue-Win11-Toolkit\out\logs\hook-smoke-20261129-221629.log
+
+## 3. tools\hook-smoke.ps1 -NoHook 反向（ALL PASS）
+
+[22:16:07.016] hook-smoke.ps1 开始
+[22:16:07.046] 游戏目录: C:\Users\songw\Documents\Repository\REA\世纪战略\ShiJiZhanLue-Win11-Toolkit\out\game
+[22:16:07.053] 提示：游戏目录存在 tgs-hook.dll，但 -NoHook 会用 TGS_HOOK=0 禁用它
+[22:16:07.156] Tgs.exe SHA256 = 79A7603788438D8AABCF3E1922F319EA00A1D86E80F077DCCFB346A3822B309F
+[22:16:07.173] PASS Tgs.exe 哈希与原版一致（未被修改）  (79A7603788438D8AABCF3E1922F319EA00A1D86E80F077DCCFB346A3822B309F)
+[22:16:07.180] ddraw.dll SHA256 = EF4290E35389D5E88C3B5C128244B70C80D0ED72297F00AB2D6A00F5EAD210C0
+[22:16:07.195] tgs-hook.dll SHA256 = 98B8804CACD7FA3ADE9873D40F112D24EE45E58F79687C56B1804D6FB8C34DFD
+[22:16:07.208] 清理旧日志: C:\Users\songw\Documents\Repository\REA\世纪战略\ShiJiZhanLue-Win11-Toolkit\out\game\tgs-hook.log
+[22:16:07.285] 已启动 Tgs.exe pid=2076，运行 12 秒 ...
+[22:16:19.339] PASS 游戏进程存活 12 秒（M1 不改变行为）  (alive=True)
+[22:16:19.352] 已结束游戏进程
+[22:16:19.431] PASS NoHook：未生成 tgs-hook.log
+[22:16:19.478] PASS NoHook：代理日志记录已禁用 hook 模块
+[22:16:19.493] 结果: ALL PASS
+[22:16:19.498] 日志: C:\Users\songw\Documents\Repository\REA\世纪战略\ShiJiZhanLue-Win11-Toolkit\out\logs\hook-smoke-20261129-221607.log
+
+## 4. ddraw-proxy.log 中 hook 模块相关行
+
+[88229953] hook module: loaded '<游戏目录>' (74270000), TgsHook_Init -> 0
+[88249515] hook module: loaded '<游戏目录>' (74270000), TgsHook_Init -> 0
+[88291812] hook module: disabled by TGS_HOOK=0
+[88383453] hook module: loaded '<游戏目录>' (74270000), TgsHook_Init -> 0
+[88408937] hook module: loaded '<游戏目录>' (74270000), TgsHook_Init -> 0
+[88426312] hook module: disabled by TGS_HOOK=0
+[88447140] hook module: loaded '<游戏目录>' (74270000), TgsHook_Init -> 0
+[88477515] hook module: LoadLibrary failed '<游戏目录>' err=126
+[88503062] hook module: loaded '<游戏目录>' (74270000), TgsHook_Init -> 0
+[88536765] hook module: disabled by TGS_HOOK=0
+[88556218] hook module: loaded '<游戏目录>' (74270000), TgsHook_Init -> 0
+[88735609] hook module: loaded '<游戏目录>' (74270000), TgsHook_Init -> 0
+[88752000] hook module: disabled by TGS_HOOK=0
+[88774468] hook module: loaded '<游戏目录>' (74270000), TgsHook_Init -> 0

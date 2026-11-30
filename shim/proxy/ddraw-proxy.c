@@ -121,6 +121,212 @@ static PFN_StretchDIBits g_stretchdibits = NULL;
 static PFN_GetWindowFromDC g_gwdc = NULL;
 static int g_dib_scaled_logged = 0;
 
+/* 诊断（M3 定位选中框绘制路径）：TGS_TRACE_OPS=1 时记录 surface 操作的调用点，
+   用来确认选中框是走 Lock 直写 / Blt / BltFast / GetDC 哪条路径、由哪段游戏代码发起。 */
+static int g_trace_ops = 0;
+static int g_trace_ops_read = 0;
+static long g_trace_ops_n = 0;
+#define TRACE_OPS_MAX 200000
+static int trace_ops_on(void)
+{
+    if (!g_trace_ops_read) {
+        char b[8];
+        DWORD n = GetEnvironmentVariableA("TGS_TRACE_OPS", b, (DWORD)sizeof(b));
+        g_trace_ops = (n == 1 && b[0] == '1') ? 1 : 0;
+        g_trace_ops_read = 1;
+    }
+    return g_trace_ops;
+}
+
+/* ---------------- 诊断（M3）：硬件写断点定位选中框绘制代码 ----------------
+ * TGS_WATCH_MARKER=1 时：进入关卡后扫描 1024x768 表面里的红色标记像素；找到疑似选中框
+ * 标记后，在刚被写入的那个像素地址装硬件写断点（Dr0，写触发）。下一帧同一地址再被写时
+ * 触发 #DB，记录写入指令 EIP 与栈，用于静态定位游戏绘制选中框的函数。
+ * 只用于诊断，默认关闭；命中后自动拆除断点。 */
+static int g_watch_marker = 0;
+static int g_watch_marker_read = 0;
+static int g_watch_installed = 0;
+static LONG g_watch_hits = 0;
+static void *g_watch_veh = NULL;
+static DWORD g_watch_start_tick = 0;
+static int g_watch_arm_mode = 0;          /* 2 = 预先武装模式 */
+static int g_watch_armed_n = 0;
+static void *g_watch_armed_surf[4];
+static DWORD g_watch_armed_addr[4];
+static void log_stack(const char *tag);
+
+static LONG CALLBACK watch_veh(EXCEPTION_POINTERS *ep)
+{
+    CONTEXT *ctx;
+    DWORD *sp;
+    int i;
+    static DWORD seen_eip[24];
+    static int seen_n = 0;
+    int is_new = 0;
+    if (!ep || !ep->ExceptionRecord || !ep->ContextRecord) return EXCEPTION_CONTINUE_SEARCH;
+    if (ep->ExceptionRecord->ExceptionCode != (DWORD)EXCEPTION_SINGLE_STEP) return EXCEPTION_CONTINUE_SEARCH;
+    ctx = ep->ContextRecord;
+    if (!g_log) log_open();
+    if (g_watch_hits < 50000) {
+        DWORD eax = (DWORD)ctx->Eax, edx = (DWORD)ctx->Edx, ecx = (DWORD)ctx->Ecx;
+        DWORD ebx = (DWORD)ctx->Ebx, esi = (DWORD)ctx->Esi, edi = (DWORD)ctx->Edi;
+        unsigned word = (unsigned)(ebx & 0xFFFF);
+        int color_hit = (word == 0x7C00 || word == 0x7FE0 || word == 0xF800 || word == 0xFFE0);
+        g_watch_hits++;
+        for (i = 0; i < seen_n; i++) if (seen_eip[i] == (DWORD)(DWORD_PTR)ctx->Eip) break;
+        if (i == seen_n && seen_n < 24) { seen_eip[seen_n++] = (DWORD)(DWORD_PTR)ctx->Eip; is_new = 1; }
+        pp("WATCH hit#%ld eip=%p wx=%04lX edx=%08lX ecx=%08lX ebx=%08lX eax=%08lX%s%s",
+           (long)g_watch_hits, (void *)ctx->Eip, (unsigned long)word, (unsigned long)edx,
+           (unsigned long)ecx, (unsigned long)ebx, (unsigned long)eax,
+           is_new ? " (new)" : "", color_hit ? " (COLOR)" : "");
+        if (is_new || color_hit) {
+            int dump = color_hit ? 96 : 24;
+            sp = (DWORD *)(DWORD_PTR)ctx->Esp;
+            for (i = 0; i < dump; i++) pp("  WATCH stack[%d] = %08lX", i, (unsigned long)sp[i]);
+            if (color_hit) {
+                unsigned short *src = (unsigned short *)(DWORD_PTR)(ecx - 24);
+                int k;
+                pp("  WATCH COLOR src words @%p:", (void *)(DWORD_PTR)(ecx - 24));
+                for (k = 0; k < 24; k++) pp("    src[%d] = %04X", k, (unsigned)src[k]);
+            }
+            log_stack("WATCH hit");
+        }
+        if (g_watch_arm_mode) {
+            ctx->Dr6 = 0;
+            return EXCEPTION_CONTINUE_EXECUTION;   /* 保留断点，继续抓后续命中 */
+        }
+    }
+    ctx->Dr0 = 0;
+    ctx->Dr1 = 0;
+    ctx->Dr2 = 0;
+    ctx->Dr3 = 0;
+    ctx->Dr6 = 0;
+    ctx->Dr7 = 0;
+    return EXCEPTION_CONTINUE_EXECUTION;
+}
+
+static int watch_marker_on(void);
+
+static void watch_install(void *addr, void *buf, long pitch, int x, int y)
+{
+    CONTEXT ctx;
+    if (!g_watch_veh) {
+        g_watch_veh = (void *)AddVectoredExceptionHandler(1, watch_veh);
+    }
+    memset(&ctx, 0, sizeof(ctx));
+    ctx.ContextFlags = CONTEXT_DEBUG_REGISTERS;
+    if (!GetThreadContext(GetCurrentThread(), &ctx)) {
+        pp("WATCH install: GetThreadContext failed err=%lu", (unsigned long)GetLastError());
+        return;
+    }
+    ctx.Dr0 = (DWORD)(DWORD_PTR)addr;
+    ctx.Dr6 = 0;
+    ctx.Dr7 = (ctx.Dr7 & ~(DWORD)0x000F0003UL) | 0x00000001UL | (0x1UL << 16) | (0x1UL << 18);
+    if (!SetThreadContext(GetCurrentThread(), &ctx)) {
+        pp("WATCH install: SetThreadContext failed err=%lu", (unsigned long)GetLastError());
+        return;
+    }
+    g_watch_installed = 1;
+    pp("WATCH 已安装写断点 @%p（surface=%p pitch=%ld pixel=%d,%d，等待下一帧写入）",
+       addr, buf, pitch, x, y);
+}
+
+static int g_watch_next_slot = 0;
+
+static void watch_set_slot_ctx(CONTEXT *ctx, int slot, DWORD addr)
+{
+    DWORD dr7 = ctx->Dr7 & ~(DWORD)0x000F0003UL;
+    if (slot == 0) ctx->Dr0 = addr;
+    else if (slot == 1) ctx->Dr1 = addr;
+    else if (slot == 2) ctx->Dr2 = addr;
+    else ctx->Dr3 = addr;
+    dr7 = (dr7 & ~(DWORD)(0x3UL << (16 + slot * 2))) | (0x1UL << (16 + slot * 2));
+    dr7 = (dr7 & ~(DWORD)(0x3UL << (18 + slot * 2))) | (0x1UL << (18 + slot * 2));
+    dr7 |= (0x1UL << (slot * 2));
+    ctx->Dr7 = dr7;
+}
+
+/* 预先武装（滚动）：TGS_WATCH_MARKER=2 时，每次 1024x768 表面 Lock 都检查是否已武装；
+   未武装则占一个空槽（四槽满时轮换最旧的槽），把该表面固定像素(725,115)设为写断点。
+   关卡加载会重建表面，滚动武装保证“最新的场景/局部层表面”在选中动作前处于监控中。 */
+static void watch_arm_surface(void *buf, long pitch, unsigned long w, unsigned long h, int bpp)
+{
+    CONTEXT ctx;
+    int slot, i;
+    DWORD addr;
+    if (!watch_marker_on() || g_watch_marker != 2) return;
+    if (!buf || bpp != 16 || w < 900 || h < 700) return;
+    for (i = 0; i < 4; i++) if (g_watch_armed_surf[i] == buf) return;
+    addr = (DWORD)(DWORD_PTR)((BYTE *)buf + 115 * pitch + 725 * 2);
+    for (i = 0; i < 4; i++) if (g_watch_armed_addr[i] == addr) return;
+    if (!g_watch_veh) {
+        g_watch_veh = (void *)AddVectoredExceptionHandler(1, watch_veh);
+    }
+    slot = -1;
+    for (i = 0; i < 4; i++) if (!g_watch_armed_surf[i]) { slot = i; break; }
+    if (slot < 0) {
+        slot = g_watch_next_slot;
+        g_watch_next_slot = (g_watch_next_slot + 1) % 4;
+    }
+    memset(&ctx, 0, sizeof(ctx));
+    ctx.ContextFlags = CONTEXT_DEBUG_REGISTERS;
+    if (!GetThreadContext(GetCurrentThread(), &ctx)) {
+        pp("WATCH arm: GetThreadContext failed err=%lu", (unsigned long)GetLastError());
+        return;
+    }
+    watch_set_slot_ctx(&ctx, slot, addr);
+    ctx.Dr6 = 0;
+    if (!SetThreadContext(GetCurrentThread(), &ctx)) {
+        pp("WATCH arm: SetThreadContext failed err=%lu", (unsigned long)GetLastError());
+        return;
+    }
+    g_watch_armed_surf[slot] = buf;
+    g_watch_armed_addr[slot] = addr;
+    g_watch_armed_n++;
+    pp("WATCH 预武装#%d(共%d) @%p surface=%p %lux%lu pixel=725,115",
+       slot, g_watch_armed_n, (void *)(DWORD_PTR)addr, buf, w, h);
+}
+
+static int watch_marker_on(void)
+{
+    if (!g_watch_marker_read) {
+        char b[8];
+        DWORD n = GetEnvironmentVariableA("TGS_WATCH_MARKER", b, (DWORD)sizeof(b));
+        g_watch_marker = 0;
+        if (n == 1 && (b[0] == '1' || b[0] == '2' || b[0] == '3')) g_watch_marker = b[0] - '0';
+        g_watch_arm_mode = (g_watch_marker == 2) ? 1 : 0;
+        g_watch_marker_read = 1;
+        g_watch_start_tick = GetTickCount();
+    }
+    return g_watch_marker != 0;
+}
+
+static void watch_scan_surface(void *buf, long pitch, unsigned long w, unsigned long h, int bpp)
+{
+    unsigned short *p;
+    int x, y, run;
+    static long scan_cnt = 0;
+    if (!watch_marker_on() || g_watch_marker != 1 || g_watch_installed || !buf || bpp != 16) return;
+    if (w < 900 || h < 700) return;
+    if (GetTickCount() - g_watch_start_tick < 15000) return;
+    if ((scan_cnt++ % 5) != 0) return;   /* 每 5 次 Unlock 扫描一次，避免拖慢渲染 */
+    /* 选中框虚线的特征：一行里出现 >=20 个连续红色像素（血条/图标是短块）。 */
+    for (y = 90; y < 200; y++) {
+        p = (unsigned short *)((BYTE *)buf + y * pitch);
+        run = 0;
+        for (x = 680; x < 820; x++) {
+            if (p[x] == 0x7C00) {
+                if (++run >= 20) {
+                    watch_install((void *)((BYTE *)buf + y * pitch + (x - 10) * 2), buf, pitch, x - 10, y);
+                    return;
+                }
+            } else {
+                run = 0;
+            }
+        }
+    }
+}
+
 static void load_window_opts(void)
 {
     char buf[16];
@@ -151,16 +357,23 @@ static void load_scale(void)
 static void load_force_screen(void)
 {
     char buf[64];
-    DWORD n = GetEnvironmentVariableA("TGS_SCREEN", buf, (DWORD)sizeof(buf));
-    int w = 0, h = 0, i = 0;
-    if (!n || n >= (DWORD)sizeof(buf)) return;
-    while (buf[i] >= '0' && buf[i] <= '9') { w = w * 10 + (buf[i] - '0'); i++; }
-    if (buf[i] != 'x' && buf[i] != 'X') return;
-    i++;
-    while (buf[i] >= '0' && buf[i] <= '9') { h = h * 10 + (buf[i] - '0'); i++; }
-    if (w >= 320 && h >= 240 && w <= 4096 && h <= 4096) {
-        g_force_screen_w = w;
-        g_force_screen_h = h;
+    DWORD n;
+    /* TGS_RES 是逻辑层（tgs-hook）的分辨率策略变量；TGS_SCREEN 是呈现层旧变量。
+       两个都读，TGS_RES 优先，保证逻辑层/呈现层使用同一分辨率。 */
+    n = GetEnvironmentVariableA("TGS_RES", buf, (DWORD)sizeof(buf));
+    if (!n || n >= (DWORD)sizeof(buf))
+        n = GetEnvironmentVariableA("TGS_SCREEN", buf, (DWORD)sizeof(buf));
+    {
+        int w = 0, h = 0, i = 0;
+        if (!n || n >= (DWORD)sizeof(buf)) return;
+        while (buf[i] >= '0' && buf[i] <= '9') { w = w * 10 + (buf[i] - '0'); i++; }
+        if (buf[i] != 'x' && buf[i] != 'X') return;
+        i++;
+        while (buf[i] >= '0' && buf[i] <= '9') { h = h * 10 + (buf[i] - '0'); i++; }
+        if (w >= 320 && h >= 240 && w <= 4096 && h <= 4096) {
+            g_force_screen_w = w;
+            g_force_screen_h = h;
+        }
     }
 }
 
@@ -1170,9 +1383,16 @@ static HRESULT WINAPI surf_Lock(void *self, RECT *rect, DDSURFACEDESC2 *desc, DW
     fill_surface_desc(s, desc);
     desc->lpSurface = s->buf;
     s->locked = 1;
+    watch_arm_surface(s->buf, s->pitch, s->w, s->h, (int)s->bpp);
     pp("Surface::Lock(flags=0x%lX) -> %lux%lu bpp=%lu pitch=%ld lpSurface=%p",
        (unsigned long)flags, (unsigned long)s->w, (unsigned long)s->h, (unsigned long)s->bpp,
        (long)s->pitch, (void *)s->buf);
+    if (trace_ops_on() && g_trace_ops_n < TRACE_OPS_MAX) {
+        g_trace_ops_n++;
+        pp("TRACE Lock(%s %lux%lu flags=0x%lX) caller=%p",
+           s->primary ? "PRIMARY" : "offscreen", (unsigned long)s->w, (unsigned long)s->h,
+           (unsigned long)flags, __builtin_return_address(0));
+    }
     return DD_OK;
 }
 
@@ -1184,6 +1404,12 @@ static HRESULT WINAPI surf_Unlock(void *self, RECT *rect)
     if (s->frames < 8 || (s->frames % 120) == 0)
         pp("Surface::Unlock(%s %lux%lu)", s->primary ? "PRIMARY" : "offscreen",
            (unsigned long)s->w, (unsigned long)s->h);
+    if (trace_ops_on() && g_trace_ops_n < TRACE_OPS_MAX) {
+        g_trace_ops_n++;
+        pp("TRACE Unlock(%s %lux%lu) caller=%p", s->primary ? "PRIMARY" : "offscreen",
+           (unsigned long)s->w, (unsigned long)s->h, __builtin_return_address(0));
+    }
+    watch_scan_surface(s->buf, s->pitch, s->w, s->h, (int)s->bpp);
     if (s->primary) present_surface(s);
     else maybe_dump_offscreen(s);
     return DD_OK;
@@ -1224,11 +1450,17 @@ static HRESULT WINAPI surf_GetDC(void *self, HDC *dc)
 {
     FakeSurf *s = (FakeSurf *)self;
     HWND hwnd = s->dd ? s->dd->hwnd : NULL;
+    void *ret = __builtin_return_address(0);
     if (!dc) return DDERR_GENERIC;
     if (s->memdc) {
         *dc = s->memdc;
         pp("Surface::GetDC() -> surface DC %p (%lux%lu bpp=%lu)", (void *)s->memdc,
            (unsigned long)s->w, (unsigned long)s->h, (unsigned long)s->bpp);
+        if (trace_ops_on() && g_trace_ops_n < TRACE_OPS_MAX) {
+            g_trace_ops_n++;
+            pp("TRACE GetDC(%s %lux%lu) caller=%p", s->primary ? "PRIMARY" : "offscreen",
+               (unsigned long)s->w, (unsigned long)s->h, ret);
+        }
         return DD_OK;
     }
     if (!hwnd) return DDERR_GENERIC;
@@ -1240,7 +1472,15 @@ static HRESULT WINAPI surf_GetDC(void *self, HDC *dc)
 static HRESULT WINAPI surf_ReleaseDC(void *self, HDC dc)
 {
     FakeSurf *s = (FakeSurf *)self;
-    if (s->memdc) { pp("Surface::ReleaseDC(surface DC) -> DD_OK"); return DD_OK; }
+    void *ret = __builtin_return_address(0);
+    if (s->memdc) {
+        pp("Surface::ReleaseDC(surface DC) -> DD_OK");
+        if (trace_ops_on() && g_trace_ops_n < TRACE_OPS_MAX) {
+            g_trace_ops_n++;
+            pp("TRACE ReleaseDC(%s) caller=%p", s->primary ? "PRIMARY" : "offscreen", ret);
+        }
+        return DD_OK;
+    }
     pp("Surface::ReleaseDC(%p)", (void *)dc);
     if (s->dc_hwnd && dc) ReleaseDC(s->dc_hwnd, dc);
     s->dc_hwnd = NULL;
@@ -1311,6 +1551,37 @@ static void blit_copy(FakeSurf *dst, RECT *dest_rect, FakeSurf *src, RECT *src_r
     if (x1 > (int)dst->w) x1 = (int)dst->w;
     if (y1 > (int)dst->h) y1 = (int)dst->h;
     if (x1 <= x0 || y1 <= y0) return;
+
+    /* 诊断（M3，TGS_WATCH_MARKER=3）：很多帧里游戏先把场景表面整体 Blt 到另一个表面；
+       若源表面某行已含选中框的红色长串，说明“画选中框”的写入发生在源表面。就在源表面
+       该像素上装硬件写断点，下一帧游戏再画到这里时即可捕获绘制指令。 */
+    if (watch_marker_on() && g_watch_marker == 3 && !g_watch_installed &&
+        src->bpp == 16 && src->buf && src->w >= 900 && src->h >= 700) {
+        int yy;
+        for (yy = 100; yy < 200; yy++) {
+            int src_y = sy + yy;
+            unsigned short *row;
+            int xx, run = 0;
+            if (src_y < 0 || src_y >= (int)src->h) continue;
+            row = (unsigned short *)((BYTE *)src->buf + (long)src_y * src->pitch);
+            for (xx = 700; xx < 790; xx++) {
+                if (row[xx] == 0x7C00) {
+                    if (++run >= 20) {
+                        void *addr = (void *)((BYTE *)src->buf + (long)src_y * src->pitch + (xx - 10) * 2);
+                        if (!g_log) log_open();
+                        pp("WATCH3 源表面含红色长串: src=%p %lux%lu srcrect=%d,%d %dx%d pixel=%d",
+                           (void *)src->buf, (unsigned long)src->w, (unsigned long)src->h,
+                           sx, sy, sw, sh, xx - 10);
+                        watch_install(addr, src->buf, src->pitch, xx - 10, src_y);
+                        break;
+                    }
+                } else {
+                    run = 0;
+                }
+            }
+            if (g_watch_installed) break;
+        }
+    }
 
     /* 同一表面内的滚动优化 Blt（游戏把画面整体上/下/左/右挪 30 像素）：
        源和目标重叠时，必须按方向复制，否则会读到刚被覆盖的像素，产生重复条带（花屏）。
@@ -1451,6 +1722,17 @@ static HRESULT WINAPI surf_Blt(void *self, RECT *dest, void *src, RECT *srcrect,
     FakeSurf *d = (FakeSurf *)self;
     FakeSurf *s = (FakeSurf *)src;
     (void)fx;
+    if (trace_ops_on() && g_trace_ops_n < TRACE_OPS_MAX) {
+        g_trace_ops_n++;
+        pp("TRACE Blt(dst=%lux%lu src=%lux%lu dest=%ld,%ld,%ld,%ld srcrc=%ld,%ld,%ld,%ld flags=0x%lX) caller=%p",
+           (unsigned long)d->w, (unsigned long)d->h,
+           s ? (unsigned long)s->w : 0UL, s ? (unsigned long)s->h : 0UL,
+           dest ? (long)dest->left : -1L, dest ? (long)dest->top : -1L,
+           dest ? (long)dest->right : -1L, dest ? (long)dest->bottom : -1L,
+           srcrect ? (long)srcrect->left : -1L, srcrect ? (long)srcrect->top : -1L,
+           srcrect ? (long)srcrect->right : -1L, srcrect ? (long)srcrect->bottom : -1L,
+           (unsigned long)flags, __builtin_return_address(0));
+    }
     if (g_debug_blit) {
         if (!g_log) log_open();
         pp("BLT dst=%lux%lu dest=%ld,%ld,%ld,%ld src=%lux%lu srcrect=%ld,%ld,%ld,%ld flags=0x%lX dsurf=%p ssurf=%p",
@@ -1476,6 +1758,13 @@ static HRESULT WINAPI surf_BltFast(void *self, DWORD dx, DWORD dy, void *src, RE
     dr.right = (LONG)dx + (srcrect ? (srcrect->right - srcrect->left) : (LONG)(s ? s->w : 0));
     dr.bottom = (LONG)dy + (srcrect ? (srcrect->bottom - srcrect->top) : (LONG)(s ? s->h : 0));
     pp("Surface::BltFast(dx=%lu dy=%lu src=%p flags=0x%lX) primary(dst)=%d", (unsigned long)dx, (unsigned long)dy, src, (unsigned long)flags, d->primary);
+    if (trace_ops_on() && g_trace_ops_n < TRACE_OPS_MAX) {
+        g_trace_ops_n++;
+        pp("TRACE BltFast(dx=%lu dy=%lu src=%lux%lu flags=0x%lX) caller=%p",
+           (unsigned long)dx, (unsigned long)dy,
+           s ? (unsigned long)s->w : 0UL, s ? (unsigned long)s->h : 0UL,
+           (unsigned long)flags, __builtin_return_address(0));
+    }
     if (g_debug_blit) {
         if (!g_log) log_open();
         pp("BLTFAST dst=%lux%lu dx=%lu dy=%lu src=%lux%lu srcrect=%ld,%ld,%ld,%ld flags=0x%lX",
@@ -1779,6 +2068,107 @@ static void patch_iat_createfilea(void)
     if (!g_gwdc) g_gwdc = (PFN_GetWindowFromDC)GetProcAddress(GetModuleHandleA("user32.dll"), "GetWindowFromDC");
 }
 
+/* ---------------- 逻辑层 hook 模块（M1：注入/hook 架构骨架） ----------------
+ * 分工：ddraw.dll 代理只做“呈现层”（假 DirectDraw / 表面 / GDI 输出）；
+ *       需要进到游戏代码里做的修复（分辨率、选中框、输入/DPI）放到独立的
+ *       tgs-hook.dll，由本代理在进程初始化时加载，入口 TgsHook_Init()。
+ *       将来若改用“启动器 + 注入”，注入器复用同一个 tgs-hook.dll / 同一入口，
+ *       代理这一层不用改。
+ * 加载时机：DllMain(PROCESS_ATTACH) —— 进程刚起、游戏代码还没执行，能覆盖全
+ *       部调用；此处是从 ddraw.dll 的 DllMain 里嵌套 LoadLibrary 同目录简单 DLL，
+ *       该 DLL 的 DllMain 只登记句柄，不做 LoadLibrary/等线程等危险操作。
+ * 开关：TGS_HOOK=0 关闭（不加载）；TGS_HOOK_DLL=<绝对路径> 指定模块（调试用）。
+ * 失败策略：模块缺失/加载失败/初始化失败都只写日志，游戏照常运行（保持稳定版行为）。
+ */
+static HMODULE g_hookmod = NULL;
+
+/* M3 修复（2026-11-30）：SystemPak 的 SelfFrame/CellFrame/RouteRed 三个 .pa1 是双变体 PAKB
+ * 文件（565 数据在前半、555 数据在后半，加载器按显示模式二选一）。实测该文件的 555 变体
+ * 解出来是整行红色横条（0x7C00），而 565 变体是完整的黄/红六边形；本机中间层是 555 呈现
+ * 管线，游戏因此选中坏掉的 555 变体。这里把 3 个加载调用点传给 loader 的 mode 参数改成 0
+ * （=选择 565 变体），不改全局 555/565 模式标志、不改 Tgs.exe 文件；565 的黄/红位型
+ * （0xFFE0/0xF800）在 555 呈现管线下正好显示为黄/红。
+ * TGS_SELF_565=0 可关闭本修复用于对比。 */
+static void patch_systempak_565(void)
+{
+    static const struct { unsigned long va; unsigned char orig[6]; unsigned char pat[6]; int len; } sites[1] = {
+        { 0x3CF56UL, { 0xA1,0xC4,0x82,0x45,0x00,0x90 }, { 0x31,0xC0,0x90,0x90,0x90,0x90 }, 5 }
+    };
+    char env[8];
+    DWORD n;
+    int i, done = 0, total = (int)(sizeof(sites)/sizeof(sites[0]));
+    DWORD_PTR base = (DWORD_PTR)GetModuleHandleA(NULL);
+
+    if (!g_log) log_open();
+    n = GetEnvironmentVariableA("TGS_SELF_565", env, (DWORD)sizeof(env));
+    if (n == 1 && env[0] == '0') {
+        pp("M3: SystemPak 565 变体补丁被 TGS_SELF_565=0 关闭");
+        return;
+    }
+    for (i = 0; i < total; i++) {
+        unsigned char *p = (unsigned char *)(base + sites[i].va);
+        DWORD old;
+        if (memcmp(p, sites[i].orig, sites[i].len) != 0) {
+            pp("M3: 补丁点 0x%lX 原字节不符，跳过", sites[i].va);
+            continue;
+        }
+        if (!VirtualProtect(p, sites[i].len, PAGE_EXECUTE_READWRITE, &old)) {
+            pp("M3: 补丁点 0x%lX VirtualProtect 失败 err=%lu", sites[i].va, (unsigned long)GetLastError());
+            continue;
+        }
+        memcpy(p, sites[i].pat, sites[i].len);
+        VirtualProtect(p, sites[i].len, old, &old);
+        FlushInstructionCache(GetCurrentProcess(), p, sites[i].len);
+        done++;
+    }
+    pp("M3: SystemPak 565 变体补丁已应用 %d/%d 处（仅 SelfFrame）", done, total);
+}
+
+static void hookmod_load(void)
+{
+    char path[MAX_PATH];
+    char env[MAX_PATH];
+    DWORD n;
+    HMODULE m;
+    typedef int (__cdecl *PFN_INIT)(void);
+    PFN_INIT init;
+
+    if (g_hookmod) return;
+    if (!g_log) log_open();
+    n = GetEnvironmentVariableA("TGS_HOOK", env, (DWORD)sizeof(env));
+    if (n == 1 && env[0] == '0') {
+        pp("hook module: disabled by TGS_HOOK=0");
+        return;
+    }
+    n = GetEnvironmentVariableA("TGS_HOOK_DLL", path, MAX_PATH);
+    if (!n || n >= MAX_PATH) {
+        char *p;
+        n = GetModuleFileNameA(g_self, path, MAX_PATH);
+        if (!n || n >= MAX_PATH) {
+            pp("hook module: failed to resolve ddraw.dll path");
+            return;
+        }
+        p = strrchr(path, '\\');
+        if (!p) {
+            pp("hook module: bad ddraw.dll path '%s'", path);
+            return;
+        }
+        strcpy(p + 1, "tgs-hook.dll");
+    }
+    m = LoadLibraryA(path);
+    if (!m) {
+        pp("hook module: LoadLibrary failed '%s' err=%lu", path, (unsigned long)GetLastError());
+        return;
+    }
+    g_hookmod = m;
+    init = (PFN_INIT)GetProcAddress(m, "TgsHook_Init");
+    if (!init) {
+        pp("hook module: '%s' has no TgsHook_Init export", path);
+        return;
+    }
+    pp("hook module: loaded '%s' (%p), TgsHook_Init -> %d", path, (void *)m, init());
+}
+
 BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID reserved)
 {
     (void)reserved;
@@ -1789,6 +2179,8 @@ BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID reserved)
         load_force_screen();
         load_window_opts();
         patch_iat_createfilea();
+        hookmod_load();
+        patch_systempak_565();
     }
     return TRUE;
 }

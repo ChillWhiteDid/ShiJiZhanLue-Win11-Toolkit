@@ -5,6 +5,8 @@
 | `mfm-tool.ps1` | `data1.mfm` 容器：`list` / `verify` / `extract` / `replace` | ✅ 可用（迁自 `世纪战略-Re`，2026-11-28） |
 | `observe-game.ps1` | 运行原版并记录窗口/对话框/退出码/事件日志/文件变化；`-AutoOk` 自动点错误框，`-Screenshot` 用 PrintWindow | ✅ 可用（P1，2026-11-28） |
 | `make-windowed-test.ps1` | 生成「强制窗口模式」只读测试副本（P1 补丁实验） | ✅ 可用（P1，2026-11-28） |
+| `hook-smoke.ps1` | P2.1 逻辑层 hook 模块（`tgs-hook.dll`）自检：启动游戏 12 s，校验目标校验 / 引擎自检 / 链式 hook / **M2 分辨率策略** / 日志；`-NoHook` 反向验证 | ✅ 可用（P2.1 M1–M3，2026-11-30） |
+| `start-game.ps1` | 部署 `ddraw.dll` + `tgs-hook.dll` 并启动游戏（`-Screen`/`-Seconds`/`-Screenshot`/`-DeployOnly`/`-NoHook`/`-Restore`） | ✅ 可用（P2/P2.1，2026-11-29） |
 
 ## 1. `mfm-tool.ps1` 用法
 
@@ -61,6 +63,20 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\observe-game.ps1 -Seco
 实测结论与证据见 [`../doc/shim/P1-兼容性实测.md`](../doc/shim/P1-兼容性实测.md)。
 注意：本机 `CopyFromScreen` 截图会挂起（ShuiHu 经验同样如此），证据默认用窗口文本 + 退出码。
 
+## 3.1 P2.1 hook 模块自检（2026-11-29，M2 断言 2026-11-30 加入）
+
+```powershell
+# 构建逻辑层模块
+build\build-hook.bat
+
+# 正向验收：加载 tgs-hook.dll，检查目标校验/引擎自检/GetSystemMetrics 链式 hook（ALL PASS，exit 0）
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\hook-smoke.ps1 -Force
+
+# 反向验收：TGS_HOOK=0 禁用逻辑层模块，游戏仍存活、无 hook 日志（ALL PASS，exit 0）
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\hook-smoke.ps1 -NoHook -Force
+```
+
+说明与里程碑见 [`../doc/shim/P2.1-hook模块.md`](../doc/shim/P2.1-hook模块.md)。
 ## 4. 约定
 
 1. **`.ps1` 必须是 UTF-8 带 BOM + LF**：PowerShell 5.1 读无 BOM 文件按 ANSI（GBK）处理，中文注释会直接引发语法错误。用编辑工具修改后**必须重新补 BOM**。

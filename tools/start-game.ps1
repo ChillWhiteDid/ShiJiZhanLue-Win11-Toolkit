@@ -13,6 +13,7 @@
     -GameDir    游戏目录（含 Tgs.exe）。缺省按 TGS_GAME_DIR 环境变量 / 本仓库 out\game。
     -Dll        代理 DLL 路径，缺省本仓库 bin\ddraw.dll。
     -Screen     强制游戏使用的逻辑分辨率，格式 WxH。默认 1024x768（与 Win98 侧对比后采用）。
+                16:9 可用 1280x720 / 1600x900 / 1920x1080（分辨率越高软件渲染越吃 CPU）。
     -Scale      画面放大倍数（整数，默认 1=不放大；0=自动，按桌面取最大整数倍，最多 3）。
                 游戏内部仍按 -Screen 的逻辑分辨率渲染，代理把窗口放大并把鼠标坐标反向换算。
     -Border     是否给游戏窗口加标题栏/边框（默认 true；-Border:$false 恢复无边框）。
@@ -26,11 +27,13 @@
     -SkipIntro  是否发送 ESC 跳过片头 AVI（默认 true）。
     -Seconds    启动后保持脚本运行 N 秒（0=立即返回，游戏继续运行）。
     -Screenshot 启动后保存一张全屏截图到指定 png 路径（用于自检）。
-    -Restore    移除游戏目录里的 ddraw.dll（如有 .bak 备份则恢复）。
+    -Restore    移除游戏目录里的 ddraw.dll（如有 .bak 备份则恢复），并移除 tgs-hook.dll。
+    -NoHook     不加载游戏逻辑层 hook 模块（tgs-hook.dll）；默认加载。
     -Force      若已有 Tgs.exe 在运行，先结束它。
 
   说明：
-    * 不修改游戏本体（Tgs.exe 哈希不变）；只在游戏目录放一个 ddraw.dll（app-local 覆盖）。
+    * 不修改游戏本体（Tgs.exe 哈希不变）；只在游戏目录放 ddraw.dll（app-local 覆盖）
+      与 tgs-hook.dll（逻辑层 hook 模块，M1 骨架；缺失时自动跳过）。
     * 游戏要求工作目录 = 游戏目录（Save/Mission 的扫描依赖 CWD）。
     * 鼠标点击使用 DPI 感知坐标，兼容 125%/150% 缩放。
 #>
@@ -49,6 +52,7 @@ param(
     [bool]$SkipIntro = $true,
     [int]$Seconds = 0,
     [string]$Screenshot = '',
+    [switch]$NoHook,
     [switch]$Restore,
     [switch]$Force
 )
@@ -98,6 +102,8 @@ if ($Restore) {
     $bak = Get-ChildItem $GameDir -Filter 'ddraw.dll.bak.*' -File -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1
     if (Test-Path $proxyDst) { Remove-Item -LiteralPath $proxyDst -Force; Log '已移除 ddraw.dll' }
     if ($bak) { Copy-Item -LiteralPath $bak.FullName -Destination $proxyDst -Force; Log ("已恢复备份：" + $bak.Name) }
+    $hookRestoreDst = Join-Path $GameDir 'tgs-hook.dll'
+    if (Test-Path $hookRestoreDst) { Remove-Item -LiteralPath $hookRestoreDst -Force; Log '已移除 tgs-hook.dll' }
     Log 'RESTORE_OK'
     return
 }
@@ -136,6 +142,26 @@ if (Test-Path $proxyDst) {
     Log ("已安装代理：" + $Dll)
 }
 Log ("ddraw.dll SHA256 = " + (Get-FileHash $proxyDst -Algorithm SHA256).Hash)
+
+# ---------- 安装逻辑层 hook 模块 tgs-hook.dll（M1 骨架，可选） ----------
+$hookDst = Join-Path $GameDir 'tgs-hook.dll'
+$hookSrc = Join-Path $root 'bin\tgs-hook.dll'
+if ($NoHook) {
+    if (Test-Path $hookDst) { Remove-Item -LiteralPath $hookDst -Force; Log '已按 -NoHook 移除 tgs-hook.dll' }
+    Log '逻辑层 hook 模块：本次不加载（-NoHook）'
+} elseif (Test-Path $hookSrc) {
+    $hookOldHash = if (Test-Path $hookDst) { (Get-FileHash $hookDst -Algorithm SHA256).Hash } else { '' }
+    $hookNewHash = (Get-FileHash $hookSrc -Algorithm SHA256).Hash
+    if ($hookOldHash -eq $hookNewHash) {
+        Log 'tgs-hook.dll 已是最新'
+    } else {
+        Copy-Item -LiteralPath $hookSrc -Destination $hookDst -Force
+        Log ("已安装逻辑层 hook 模块：" + $hookSrc)
+    }
+    Log ("tgs-hook.dll SHA256 = " + (Get-FileHash $hookDst -Algorithm SHA256).Hash)
+} else {
+    Log '未找到 bin\tgs-hook.dll（跳过逻辑层 hook 模块；先运行 build\build-hook.bat）'
+}
 
 # 游戏本体哈希（只记录，不修改）
 Log ("Tgs.exe SHA256 = " + (Get-FileHash $exePath -Algorithm SHA256).Hash)
@@ -360,6 +386,7 @@ if ($Screen) {
     if ($Screen -notmatch '^(\d{3,4})x(\d{3,4})$') { throw "-Screen 格式应为 WxH（例如 640x480）：$Screen" }
     $gameW = [int]$Matches[1]; $gameH = [int]$Matches[2]
     $env:TGS_SCREEN = $Screen
+    $env:TGS_RES = $Screen
     if ($Scale -le 0) {
         $scr = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
         $dpiScale = [TgsStart]::GetDpiForSystem() / 96.0
@@ -378,11 +405,19 @@ if ($Screen) {
     Log ("强制游戏分辨率: " + $Screen + "，画面放大: " + $Scale + " 倍（窗口 " + ($gameW * $Scale) + "x" + ($gameH * $Scale) + " 逻辑像素），边框=" + $Border + "，居中=" + $Center + "，鼠标限制=" + $Clip)
 } else {
     Remove-Item Env:TGS_SCREEN -ErrorAction SilentlyContinue
+    Remove-Item Env:TGS_RES -ErrorAction SilentlyContinue
     Remove-Item Env:TGS_SCALE -ErrorAction SilentlyContinue
     Remove-Item Env:TGS_BORDER -ErrorAction SilentlyContinue
     Remove-Item Env:TGS_CENTER -ErrorAction SilentlyContinue
     Remove-Item Env:TGS_CLIP -ErrorAction SilentlyContinue
     Log '未强制游戏分辨率（使用桌面虚拟分辨率）'
+}
+# 逻辑层 hook 模块开关（tgs-hook.dll）：-NoHook 时用环境变量禁用（双保险：也已移除 DLL）
+if ($NoHook) {
+    $env:TGS_HOOK = '0'
+    Log '逻辑层 hook 模块：已通过 TGS_HOOK=0 禁用'
+} else {
+    Remove-Item Env:TGS_HOOK -ErrorAction SilentlyContinue
 }
 $psi = New-Object System.Diagnostics.ProcessStartInfo
 $psi.FileName = $exePath
