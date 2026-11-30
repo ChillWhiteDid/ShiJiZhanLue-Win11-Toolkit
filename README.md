@@ -89,9 +89,11 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\hook-smoke.ps1 -Force
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\hook-smoke.ps1 -NoHook -Force
 ```
 
-> **分辨率**：默认 **1920×1080**（16:9，1:1 像素、UI 清晰）。16:9 上限受桌面窗口尺寸限制：
-> 本机（3838×1920 桌面）完整可见最大 3360×1890，更大尺寸会被 Windows 裁剪导致画面错位；
-> 实测矩阵见 [`doc/shim/evidence/res16x9-matrix.txt`](doc/shim/evidence/res16x9-matrix.txt)。
+> **分辨率**：默认 **1920×1080**（16:9，1:1 像素、UI 清晰），**这是目标分辨率，不再上探更高档位**。
+> 16:9 上限受桌面窗口尺寸限制：本机（3838×1920 桌面）完整可见最大 3360×1890，更大尺寸会被
+> Windows 裁剪导致画面错位；实测矩阵见 [`doc/shim/evidence/res16x9-matrix.txt`](doc/shim/evidence/res16x9-matrix.txt)。
+>
+> **片头**：默认**正常播放**片头 AVI（不发送 ESC）；自动化或调试需要跳过时加 `-SkipIntro`。
 
 ### 5.1 `data1.mfm` 容器工具
 

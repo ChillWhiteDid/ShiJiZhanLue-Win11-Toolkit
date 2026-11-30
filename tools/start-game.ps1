@@ -26,7 +26,8 @@
                 可用于排查“滚动时花屏是否由 DWM 缩放/合成造成”。
     -AutoStart  [实验性] 自动点「新游戏 → 确定」尝试直接进关卡；自动点击在部分环境可能不触发，
                 建议正常玩法保持关闭、手动点菜单（脚本默认关闭）。
-    -SkipIntro  是否发送 ESC 跳过片头 AVI（默认 true）。
+    -SkipIntro  [调试] 发送 ESC 跳过片头 AVI。**默认关闭=正常游玩，片头照常播放**；
+                自动化（-AutoStart）会自动跳过；手动调试/截图时也可显式加此参数。
     -Seconds    启动后保持脚本运行 N 秒（0=立即返回，游戏继续运行）。
     -Screenshot 启动后保存一张全屏截图到指定 png 路径（用于自检）。
     -Restore    移除游戏目录里的 ddraw.dll（如有 .bak 备份则恢复），并移除 tgs-hook.dll。
@@ -51,7 +52,7 @@ param(
     [switch]$DebugBlit,
     [switch]$DpiAware,
     [switch]$AutoStart,
-    [bool]$SkipIntro = $true,
+    [switch]$SkipIntro,
     [int]$Seconds = 0,
     [string]$Screenshot = '',
     [switch]$NoHook,
@@ -448,15 +449,18 @@ Log ("游戏窗口 hwnd=0x" + $hwnd.ToString('X8'))
 [void][TgsStart]::SetForegroundWindow($hwnd)
 Start-Sleep -Milliseconds 500
 
-# ---------- 跳过片头 AVI ----------
-if ($SkipIntro) {
-    # 片头 tgs.avi 约 90s；ESC 可在播放中跳过（实测 ~6-9s 后发送有效）
+# ---------- 跳过片头 AVI（默认关闭：正常游玩让片头播完） ----------
+# 片头 tgs.avi 约 90s；ESC 可在播放中跳过（实测 ~6-9s 后发送有效）。
+# 只有显式 -SkipIntro 或自动化 -AutoStart 时才发送 ESC。
+if ($SkipIntro -or $AutoStart) {
     Start-Sleep -Seconds 6
     [TgsStart]::Key(0x1B)
     Start-Sleep -Milliseconds 500
     [TgsStart]::Key(0x1B)
-    Log '已发送 ESC 跳过片头'
+    if ($SkipIntro) { Log '已发送 ESC 跳过片头（-SkipIntro）' } else { Log '已发送 ESC 跳过片头（-AutoStart 自动）' }
     Start-Sleep -Seconds 4
+} else {
+    Log '片头正常播放（未发送 ESC；需要跳过请加 -SkipIntro）'
 }
 
 # ---------- 自动进入关卡 ----------
