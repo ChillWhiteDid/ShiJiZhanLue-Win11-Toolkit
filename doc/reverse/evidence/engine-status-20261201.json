@@ -1,0 +1,184 @@
+{
+    "checked_at":  "2026-12-01T14:29:29+08:00",
+    "workspace":  "%USERPROFILE%\\Documents\\Repository\\REA",
+    "default_provider":  "ghidra",
+    "ghidra":  {
+                   "ok":  true,
+                   "checks":  [
+                                  {
+                                      "engine":  "ghidra",
+                                      "name":  "install_dir",
+                                      "ok":  true,
+                                      "required":  true,
+                                      "detail":  "Ghidra=%USERPROFILE%\\Documents\\Repository\\REA\\tools\\ghidra_12.1.4_PUBLIC"
+                                  },
+                                  {
+                                      "engine":  "ghidra",
+                                      "name":  "analyze_headless",
+                                      "ok":  true,
+                                      "required":  true,
+                                      "detail":  "support\\analyzeHeadless.bat"
+                                  },
+                                  {
+                                      "engine":  "ghidra",
+                                      "name":  "jdk",
+                                      "ok":  true,
+                                      "required":  true,
+                                      "detail":  "JDK=%USERPROFILE%\\Documents\\Repository\\REA\\tools\\jdk-21"
+                                  },
+                                  {
+                                      "engine":  "ghidra",
+                                      "name":  "tmp_dir",
+                                      "ok":  true,
+                                      "required":  false,
+                                      "detail":  "TMP=%USERPROFILE%\\Documents\\Repository\\REA\\tools\\_tmp"
+                                  },
+                                  {
+                                      "engine":  "ghidra",
+                                      "name":  "rea_doctor",
+                                      "ok":  true,
+                                      "required":  true,
+                                      "detail":  "rea doctor ghidra.available"
+                                  }
+                              ]
+               },
+    "ida":  {
+                "ok":  true,
+                "mode":  "headless",
+                "bridge":  {
+                               "commit":  "13e480cb1198f923154b63669e8cb2faee5deaea",
+                               "archive_sha256":  "7EEF90CED4FA5452EB8FE472249201D60FB3633E885D9AC44BAD4D11D958E0D6"
+                           },
+                "checks":  [
+                               {
+                                   "engine":  "ida",
+                                   "name":  "registration_bom",
+                                   "ok":  true,
+                                   "required":  false,
+                                   "detail":  "UTF-8 without BOM"
+                               },
+                               {
+                                   "engine":  "ida",
+                                   "name":  "registration_json",
+                                   "ok":  true,
+                                   "required":  true,
+                                   "detail":  "valid JSON"
+                               },
+                               {
+                                   "engine":  "ida",
+                                   "name":  "server_entry",
+                                   "ok":  true,
+                                   "required":  true,
+                                   "detail":  "found ida-pro-mcp entry"
+                               },
+                               {
+                                   "engine":  "ida",
+                                   "name":  "mode_headless",
+                                   "ok":  true,
+                                   "required":  true,
+                                   "detail":  "mode=headless"
+                               },
+                               {
+                                   "engine":  "ida",
+                                   "name":  "stdio_arg",
+                                   "ok":  true,
+                                   "required":  true,
+                                   "detail":  "args=-m ida_pro_mcp.idalib_supervisor --stdio --max-workers 1"
+                               },
+                               {
+                                   "engine":  "ida",
+                                   "name":  "command",
+                                   "ok":  true,
+                                   "required":  true,
+                                   "detail":  "command=%USERPROFILE%\\AppData\\Local\\Programs\\Python\\Python315\\python.exe"
+                               },
+                               {
+                                   "engine":  "ida",
+                                   "name":  "env_idadir",
+                                   "ok":  true,
+                                   "required":  true,
+                                   "detail":  "IDADIR=C:\\Program Files\\IDA Professional 9.4"
+                               },
+                               {
+                                   "engine":  "ida",
+                                   "name":  "env_pythonpath",
+                                   "ok":  true,
+                                   "required":  true,
+                                   "detail":  "all 2 path(s) exist"
+                               },
+                               {
+                                   "engine":  "ida",
+                                   "name":  "ida_install",
+                                   "ok":  true,
+                                   "required":  true,
+                                   "detail":  "IDA=C:\\Program Files\\IDA Professional 9.4"
+                               },
+                               {
+                                   "engine":  "ida",
+                                   "name":  "idalib",
+                                   "ok":  true,
+                                   "required":  true,
+                                   "detail":  "idapro wheel or pyida/idapro"
+                               },
+                               {
+                                   "engine":  "ida",
+                                   "name":  "bridge_lock",
+                                   "ok":  true,
+                                   "required":  true,
+                                   "detail":  "commit=13e480cb1198f923154b63669e8cb2faee5deaea"
+                               },
+                               {
+                                   "engine":  "ida",
+                                   "name":  "bridge_archive_hash",
+                                   "ok":  true,
+                                   "required":  true,
+                                   "detail":  "expected=7EEF90CED4FA5452EB8FE472249201D60FB3633E885D9AC44BAD4D11D958E0D6 actual=7EEF90CED4FA5452EB8FE472249201D60FB3633E885D9AC44BAD4D11D958E0D6"
+                               },
+                               {
+                                   "engine":  "ida",
+                                   "name":  "rea_doctor",
+                                   "ok":  true,
+                                   "required":  true,
+                                   "detail":  "rea doctor ida.available"
+                               },
+                               {
+                                   "engine":  "ida",
+                                   "name":  "dsh_patch_path",
+                                   "ok":  true,
+                                   "required":  false,
+                                   "detail":  "patch REA_IDA_MCP_CONFIG=%USERPROFILE%\\Documents\\Repository\\REA\\ida-mcp.json"
+                               }
+                           ]
+            },
+    "doctor":  {
+                   "ok":  true,
+                   "error":  "",
+                   "providers":  [
+                                     {
+                                         "id":  "ghidra",
+                                         "configured":  true,
+                                         "available":  true
+                                     },
+                                     {
+                                         "id":  "ida",
+                                         "configured":  true,
+                                         "available":  true
+                                     },
+                                     {
+                                         "id":  "jadx",
+                                         "configured":  false,
+                                         "available":  false
+                                     },
+                                     {
+                                         "id":  "kuna",
+                                         "configured":  false,
+                                         "available":  false
+                                     }
+                                 ]
+               },
+    "verdict":  "both",
+    "exit_code":  0,
+    "warnings":  [
+
+                 ]
+}

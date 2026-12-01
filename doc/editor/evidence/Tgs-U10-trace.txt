@@ -1,0 +1,38 @@
+=== U10 改档实测：Frida 强制选中 + 读档 ===
+--- 试验1：资金 1.Tgs funds[1] 1000 -> 1111 ---
+{"t":"ready"}
+{"t":"previewEnter"}
+{"t":"CreateFileA","p":"1.Tgs"}
+{"t":"previewLeave","ret":"0x2971ce0"}
+{"t":"previewEnter"}
+{"t":"CreateFileA","p":"AutoSave.Tgs"}
+{"t":"previewLeave","ret":"0x29719c0"}
+{"t":"previewEnter"}
+{"t":"CreateFileA","p":"R2.Tgs"}
+{"t":"previewLeave","ret":"0x29716a0"}
+{"t":"previewEnter"}
+{"t":"CreateFileA","p":"鏈懡鍚?Tgs"}
+{"t":"previewLeave","ret":"0x2971380"}
+{"t":"loadEnter","ecx":"0x5f0a88","before":""}
+{"t":"forced","name":"1"}
+{"t":"CreateFileA","p":"Save\\1.Tgs"}
+{"t":"loadLeave","ret":"0x1"}
+--- 试验2：未用字节 0x20=0xAA + 单位名 第1重装师->第9重装师 ---
+{"t":"ready"}
+{"t":"previewEnter"}
+{"t":"CreateFileA","p":"1.Tgs"}
+{"t":"previewLeave","ret":"0x29a1ce0"}
+{"t":"previewEnter"}
+{"t":"CreateFileA","p":"AutoSave.Tgs"}
+{"t":"previewLeave","ret":"0x29a19c0"}
+{"t":"previewEnter"}
+{"t":"CreateFileA","p":"R2.Tgs"}
+{"t":"previewLeave","ret":"0x29a16a0"}
+{"t":"previewEnter"}
+{"t":"CreateFileA","p":"鏈懡鍚?Tgs"}
+{"t":"previewLeave","ret":"0x29a1380"}
+{"t":"loadEnter","ecx":"0x5f0a88","before":""}
+{"t":"forced","name":"1"}
+{"t":"CreateFileA","p":"Save\\1.Tgs"}
+{"t":"loadLeave","ret":"0x1"}
+--- 试验1 内存读数 funds@0x5F2A1C = [0,1111,0,0,0,0,0]（载入生效） ---
