@@ -4,12 +4,16 @@
 |---|---|---|
 | `mfm-tool.ps1` | `data1.mfm` 容器：`list` / `verify` / `extract` / `replace` | ✅ 可用（迁自 `世纪战略-Re`，2026-11-28） |
 | `ren-parse.ps1` | `TgsUnit.ren` 单位数据：`list` / `dump` / `verify` / `export-csv`（容器 / 组 / 单位 / 10 级×8 变体槽网格；格式见 `doc\editor\TgsUnit.ren-格式.md`） | ✅ 可用（P3，2026-11-30；`verify` ALL PASS：18 单位 / 350 槽） |
+| `mis-parse.ps1` | `.mis` 任务/关卡：`list` / `dump` / `verify` / `export-csv`（文件头 / 三段文本 / 地图网格 / 城市表 / 单位表；格式见 `doc\editor\mis-任务关卡格式.md`） | ✅ 可用（P3，2026-12-01；`verify` ALL PASS：23 文件 / 63,063 格 / 326 城市 / 2,286 单位，解析→重建逐字节一致） |
 | `observe-game.ps1` | 运行原版并记录窗口/对话框/退出码/事件日志/文件变化；`-AutoOk` 自动点错误框，`-Screenshot` 用 PrintWindow | ✅ 可用（P1，2026-11-28） |
 | `make-windowed-test.ps1` | 生成「强制窗口模式」只读测试副本（P1 补丁实验） | ✅ 可用（P1，2026-11-28） |
 | `hook-smoke.ps1` | P2.1 逻辑层 hook 模块（`tgs-hook.dll`）自检：启动游戏 12 s，校验目标校验 / 引擎自检 / 链式 hook / **M2 分辨率策略** / **M3 选中框补丁**/**M3b 地图栅格补丁** / 日志；`-NoHook` 反向验证 | ✅ 可用（P2.1 M1–M3b，2026-11-30） |
 | `start-game.cmd` | 双击包装器：`cd` 到 `tools\`，用 `-ExecutionPolicy Bypass` 调用 `start-game.ps1`，参数原样转发；失败保留窗口并提示日志路径 | ✅ 可用（2026-11-30） |
 | `start-game.ps1` | 部署 `ddraw.dll` + `tgs-hook.dll` 并启动游戏（**默认 `-Screen 1920x1080`**、**默认不跳过片头**；`-SkipIntro` 跳过片头（调试用）、`-Screen`/`-Seconds`/`-Screenshot`/`-DeployOnly`/`-NoHook`/`-Restore`；`-DebugBlit` 自动打开 `TGS_DEBUG=1`）。会按 `user.dat` 记录的安装路径自动建 `C:\TgsFinal` 联接，并在**游戏退出后自动移除**（`-KeepJunction` 保留；该联接**非必需**，A/B 见 `doc\shim\evidence\P2-junction-ab.txt`）。日志 / DLL 备份 / 画面 dumps 统一写到仓库 `tmp\`（`.gitignore` 忽略），不写游戏目录 | ✅ 可用（P2/P2.1，2026-11-30） |
 | `res-probe.ps1` | 分辨率探测：`TGS_RES` 强制 W×H → 自动进关 → 滚动采样帧率/CPU/内存/截图，输出 JSON 一行；用于 16:9 上限研究 | ✅ 可用（2026-11-30） |
+| `pa1-parse.ps1` | `.pa1`（PAKB）图像库：`list` / `verify` / `export`（16bpp 565/555 双半区 + 8bpp 调色板 + 行 RLE；格式见 `doc\editor\PAKB-pa1格式.md`） | ✅ 可用（P3，2026-12-01；`verify` 580/580 通过） |
+| `tgs-parse.ps1` | `.Tgs` 存档：`info` / `dump` / `verify`（0x1508 头 / 网格 / 城市 0x168 / 单位 0x34C / 附加 0xFC；格式见 `doc\editor\Tgs-存档格式.md`） | ✅ 可用（P3，2026-12-01；`verify` 4/4 通过） |
+| `remove-install-junction.ps1` | 游戏退出后移除 `start-game.ps1` 创建的安装路径联接；只在目标确为指向本游戏目录的 junction 时才删 | ✅ 可用（P2，2026-11-30） |
 
 ## 1. `mfm-tool.ps1` 用法
 
@@ -106,6 +110,62 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\ren-parse.ps1 -Action 
 
 参数：`-Action` 必填；`-Ren` 指定文件（缺省 `$env:TGS_GAME_DIR\TgsUnit.ren` 或 `out\game\TgsUnit.ren`）；`-Unit` 供 dump；`-Out` 供 export-csv。
 
+## 3.3 P3 `mis-parse.ps1`（2026-12-01）
+
+> 格式规格（文件头 / 文本 / 地图格 / 城市表 / 单位表 / 未解项）见 [`../doc/editor/mis-任务关卡格式.md`](../doc/editor/mis-任务关卡格式.md)。
+
+```powershell
+# 结构自检：期望 ALL PASS（23 个文件 / 63,063 格 / 326 城市 / 2,286 单位；解析→重建逐字节一致）
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\mis-parse.ps1 -Action verify
+
+# 列出 Mission\ + Standard\ 全部 .mis：标题 / A / WxH / 城市数 / 单位数
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\mis-parse.ps1 -Action list
+
+# 打印单文件详情（头字段、三段文本、城市表、单位摘要、地形直方图）
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\mis-parse.ps1 -Action dump -Mis out\game\Mission\DuneFox.mis
+
+# 导出城市表 + 单位表 CSV（默认 tmp\mis-cities.csv / tmp\mis-units.csv）
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\mis-parse.ps1 -Action export-csv
+```
+
+参数：`-Action` 必填；`-Mis` 供 dump；`-Dir` 指定游戏目录（缺省 `$env:TGS_GAME_DIR` 或 `out\game`）；`-Out` 供 export-csv（输出前缀）。
+
+真实数据校验（2026-12-01）：`verify` **ALL PASS**——23 文件 / 63,063 格 / 326 城市 / 2,286 单位，尺寸恒等式与解析→重建逐字节比对全部通过；`export-csv` 得 326 行城市 + 2,286 行单位。
+
+## 3.4 P3 `pa1-parse.ps1`（2026-12-01）
+
+> 格式规格（PAKB 0x24 头 / 行偏移表 / 565·555 双半区 / 8bpp 调色板 / 未解项）见 [`../doc/editor/PAKB-pa1格式.md`](../doc/editor/PAKB-pa1格式.md)。
+
+```powershell
+# 结构自检：期望 580/580 通过（bpp8=566、bpp16=14，帧 0 解码）
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\pa1-parse.ps1 -Action verify -Mfm out\game\data1.mfm -IndexCsv tmp\pa1-index.csv
+
+# 列出成员头（w/h/帧数/bpp/模式）
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\pa1-parse.ps1 -Action list -Mfm out\game\data1.mfm -IndexCsv tmp\pa1-index.csv
+
+# 导出单个成员为 PNG
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\pa1-parse.ps1 -Action export -Mfm out\game\data1.mfm -Member '/TerrainPak/Terrain_Tree.pa1' -Frame 0 -Mode 1 -Out tmp\tree.png
+```
+
+参数：`-Action` 必填；`-Mfm` 指定容器（缺省 `out\game\data1.mfm`）；`-IndexCsv` 需先用 `mfm-tool.ps1 -Action list -Csv` 生成；`-Member` / `-Frame` / `-Mode` 供 export；`-Out` 输出 PNG。
+
+## 3.5 P3 `tgs-parse.ps1`（2026-12-01）
+
+> 格式规格（0x1508 头 / 网格 / 城市 0x168 / 单位 0x34C / 附加 0xFC）见 [`../doc/editor/Tgs-存档格式.md`](../doc/editor/Tgs-存档格式.md)；U10 改档结论见该规格 §10。
+
+```powershell
+# 结构自检：4/4 样本精确解析到文件尾
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\tgs-parse.ps1 -Action verify -SaveDir out\game\Save
+
+# 头字段 + 标题/简报/胜负文本 + 网格尺寸
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\tgs-parse.ps1 -Action info -Tgs out\game\Save\1.Tgs
+
+# 城市表 / 单位表 / 附加记录明细
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\tgs-parse.ps1 -Action dump -Tgs out\game\Save\1.Tgs
+```
+
+参数：`-Action` 必填（`info` / `dump` / `verify`）；`-Tgs` 供 info/dump；`-SaveDir` 供 verify（缺省 `out\game\Save`）；`-GameDir` 用于按标题匹配同名 `.mis`——存档本身不含 W/H/城市数/单位数。
+
 ## 4. 约定
 
 1. **`.ps1` 必须是 UTF-8 带 BOM + LF**：PowerShell 5.1 读无 BOM 文件按 ANSI（GBK）处理，中文注释会直接引发语法错误。用编辑工具修改后**必须重新补 BOM**。
@@ -118,7 +178,5 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\ren-parse.ps1 -Action 
 | 工具 | 用途 | 依赖 |
 |---|---|---|
 | `mfm-pack.ps1` | 正式化：批量导出 / 回写 + 容器不变量自检 | 格式结论（报告 §11） |
-| `pa1-dump` | `.pa1`（`PAKB`）帧表解析 / 导出 | U3 / U12 解决后 |
-| `ren-parse` | `TgsUnit.ren` 单位记录解析 | U5 / U7 |
-| `mis-parse` | `.mis` 任务结构解析 | U4 |
-| `save-parse` / `save-edit` | `.Tgs` 存档只读解析 / 写入 | U10（校验和结论） |
+
+> 原表中 `pa1-dump` / `ren-parse` / `mis-parse` / `save-parse`·`save-edit` 四项均已实现，登记见 §1 工具表：`.pa1` → `pa1-parse.ps1`、`.ren` → `ren-parse.ps1`、`.mis` → `mis-parse.ps1`、`.Tgs` → `tgs-parse.ps1`（U10 已结案：存档无校验和，可直接改写）。
