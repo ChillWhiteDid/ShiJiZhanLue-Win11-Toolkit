@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -1110,6 +1111,48 @@ namespace TgsEdit.App.Views
                 RefreshUnitList();
                 if (_unit != null) RefreshSlotUi();
             }
+        }
+
+        private void RestoreBackup_Click(object sender, RoutedEventArgs e)
+        {
+            if (_ren == null || _game == null) return;
+            BackupRestore.ShowPicker(RestoreBackupButton, _game.RootPath, _ren.FilePath,
+                delegate(string path) { RestoreRenBackup(path); });
+        }
+
+        private void RestoreRenBackup(string backupPath)
+        {
+            if (_ren == null || _game == null) return;
+            string extra = _ren.IsDirty ? "\n当前未保存的改动会丢失。" : string.Empty;
+            MessageBoxResult r = MessageBox.Show(Window.GetWindow(this),
+                "从备份恢复 " + Path.GetFileName(_ren.FilePath) + "？\n\n备份：" + Path.GetFileName(backupPath) +
+                "\n当前文件会先被备份，再整体替换为所选备份内容。" + extra,
+                "备份恢复", MessageBoxButton.YesNo, MessageBoxImage.Warning);
+            if (r != MessageBoxResult.Yes) return;
+            byte[] bytes;
+            try { bytes = File.ReadAllBytes(backupPath); }
+            catch (Exception ex)
+            {
+                MessageBox.Show(Window.GetWindow(this), "读取备份失败：" + ex.Message, "备份恢复",
+                    MessageBoxButton.OK, MessageBoxImage.Error);
+                return;
+            }
+            WriteOutcome outcome = FileIo.WriteAtomic(_game.RootPath, _ren.FilePath, bytes,
+                delegate(string tmp) { return File.ReadAllBytes(tmp).SequenceEqual(bytes); });
+            if (!outcome.Ok)
+            {
+                MessageBox.Show(Window.GetWindow(this), "恢复失败：" + outcome.Message + "\n\n原文件未被改动。", "备份恢复",
+                    MessageBoxButton.OK, MessageBoxImage.Error);
+                return;
+            }
+            string error;
+            _ren.Reload(out error);
+            _unit = null;
+            RefreshUnitList();
+            if (_ren.Units.Count > 0) SelectUnit(_ren.Units[0], true);
+            MessageBox.Show(Window.GetWindow(this),
+                "已从备份恢复。\n\n恢复前文件备份：" + (outcome.BackupPath ?? "(未生成)") +
+                "\n已重读并重新载入。", "备份恢复", MessageBoxButton.OK, MessageBoxImage.Information);
         }
 
         private void Reload_Click(object sender, RoutedEventArgs e)

@@ -53,16 +53,7 @@
                            Margin="8,0,0,0" />
               </StackPanel>
               <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
-                <TextBlock x:Name="UnitCountText" Style="{StaticResource Text.Hint}" Margin="0,0,10,0" />
-                <Button Style="{StaticResource Button.Ghost}" Height="24" Padding="8,0" IsEnabled="False"
-                        ToolTip="新增/删除单位需要同时调整文件头计数与偏移，暂未开放（会破坏 23/23 恒等式）">
-                  <StackPanel Orientation="Horizontal">
-                    <c:IconPresenter Width="12" Height="12" Data="{StaticResource Icon.i-plus}"
-                                     Stroke="{StaticResource Brush.Text3}" />
-                    <TextBlock Text="新增单位" Margin="5,0,0,0" FontSize="12"
-                               Foreground="{StaticResource Brush.Text3}" />
-                  </StackPanel>
-                </Button>
+                <TextBlock x:Name="UnitCountText" Style="{StaticResource Text.Hint}" />
               </StackPanel>
             </Grid>
           </Border>

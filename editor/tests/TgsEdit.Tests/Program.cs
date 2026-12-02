@@ -37,6 +37,7 @@ namespace TgsEdit.Tests
             Run(".mis 单元格编辑 → 脏计数 / Build 差异", TestMisCellEdit);
             Run(".mis 写盘链路（备份 → 原子替换 → 重读校验）", TestMisWriteChain);
             Run(".mis 城市/单位/文本/关系矩阵编辑 + 恢复", TestMisEditors);
+            Run(".mis 单位新增 / 删除（模板复制 + 计数/长度）", TestMisUnitAddRemove);
             Run(".Tgs 解析 / 重建 4/4", TestTgsRoundtrip);
             Run(".Tgs 资金/城市/单位/文本编辑 + 恢复", TestTgsEdit);
             Run(".Tgs 写盘链路（备份 → 原子替换 → 重读校验）", TestTgsWriteChain);
@@ -315,6 +316,55 @@ namespace TgsEdit.Tests
             Check(mis.GetUnitName(0) == oldUnit && mis.GetUnitCommander(0) == oldCommander, "恢复后单位名称应还原");
             Check(mis.GetUnitTeam(0) == (byte)oldTeam, "恢复后队伍应还原");
             Check(mis.Brief == oldBrief, "恢复后简报应还原");
+        }
+
+        private static void TestMisUnitAddRemove()
+        {
+            string path = null;
+            string dir = Path.Combine(_repo, "out", "game", "Standard");
+            if (Directory.Exists(dir))
+            {
+                string[] files = Directory.GetFiles(dir, "*.mis", SearchOption.TopDirectoryOnly);
+                if (files.Length > 0) path = files[0];
+            }
+            if (path == null) { Skip("没有 .mis 样本"); return; }
+
+            string error;
+            MisFile mis = MisFile.Load(path, out error);
+            Check(mis != null, "解析失败：" + error);
+            if (mis == null) return;
+            if (mis.UnitCount == 0) { Skip("样本没有单位"); return; }
+
+            int oldCount = (int)mis.UnitCount;
+            int first = mis.AddUnitFromTemplate(0, 1, 1, true);
+            Check(first == oldCount, "新增索引应为原单位数");
+            Check(mis.UnitCount == oldCount + 1, "新增后单位数应 +1");
+            Check(mis.Bytes.Length == mis.Original.Length + MisFile.UnitRecordSize, "新增后文件应多 0x118 字节");
+            Check(mis.GetUnitX(first) == 1 && mis.GetUnitY(first) == 1, "新增单位坐标应写入");
+            Check(mis.HasUnitAt(1, 1), "HasUnitAt 应命中新增单位");
+            Check(mis.IsDirty, "新增单位后应报脏");
+
+            byte[] built = mis.Build();
+            Check(built.Length == mis.Bytes.Length, "Build 长度应与 Bytes 一致");
+
+            // 临时落盘后重新解析，确认新增后的头计数/长度能通过 Load 的尺寸恒等式。
+            string tmpDir = Path.Combine(_repo, "out", "tmp", "editor-tests");
+            Directory.CreateDirectory(tmpDir);
+            string tmpPath = Path.Combine(tmpDir, "unit-add.mis");
+            File.WriteAllBytes(tmpPath, built);
+            MisFile reread = MisFile.Load(tmpPath, out error);
+            Check(reread != null, "新增单位后的文件无法重新解析：" + error);
+            if (reread != null)
+            {
+                Check(reread.UnitCount == oldCount + 1, "重读后单位数应 +1");
+                Check(reread.GetUnitX(oldCount) == 1, "重读后新增单位 X 应保持");
+            }
+            File.Delete(tmpPath);
+
+            Check(mis.RemoveUnit(first), "删除新增单位应成功");
+            Check(mis.UnitCount == oldCount, "删除后单位数应恢复");
+            Check(mis.Bytes.Length == mis.Original.Length, "删除后文件长度应恢复");
+            Check(mis.Build().SequenceEqual(mis.Original), "新增后删除应回到原始字节");
         }
 
         private static void TestTgsRoundtrip()

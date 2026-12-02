@@ -572,6 +572,73 @@ namespace TgsEdit.Core
             if (off >= 0) Bytes[off + 0x58] = value;
         }
 
+        /// <summary>复制一条单位记录（0x118 B）。</summary>
+        public byte[] GetUnitRecord(int index)
+        {
+            int off = UnitOffset(index);
+            if (off < 0) return null;
+            var record = new byte[UnitRecordSize];
+            Array.Copy(Bytes, off, record, 0, UnitRecordSize);
+            return record;
+        }
+
+        /// <summary>在单位表末尾追加一条记录，并同步头 +0x10D0 的单位数。</summary>
+        public int AddUnitRecord(byte[] record)
+        {
+            if (record == null || record.Length != UnitRecordSize) return -1;
+            int oldCount = (int)UnitCount;
+            int oldLength = Bytes.Length;
+            var next = new byte[oldLength + UnitRecordSize];
+            Array.Copy(Bytes, 0, next, 0, oldLength);
+            Array.Copy(record, 0, next, oldLength, UnitRecordSize);
+            Bytes = next;
+            WriteUnitCount((uint)(oldCount + 1));
+            return oldCount;
+        }
+
+        /// <summary>复制指定单位作为模板新增；可清空名称/指挥官让游戏自动生成。</summary>
+        public int AddUnitFromTemplate(int templateIndex, uint x, uint y, bool clearNames)
+        {
+            byte[] record = GetUnitRecord(templateIndex);
+            if (record == null) return -1;
+            if (clearNames)
+            {
+                Array.Clear(record, 0x18, 0x20);
+                Array.Clear(record, 0x38, 0x20);
+            }
+            Array.Copy(BitConverter.GetBytes(x), 0, record, 0x10, 4);
+            Array.Copy(BitConverter.GetBytes(y), 0, record, 0x14, 4);
+            return AddUnitRecord(record);
+        }
+
+        /// <summary>删除一条单位记录；后面的记录前移，并同步单位数。</summary>
+        public bool RemoveUnit(int index)
+        {
+            int off = UnitOffset(index);
+            if (off < 0 || UnitCount == 0) return false;
+            var next = new byte[Bytes.Length - UnitRecordSize];
+            Array.Copy(Bytes, 0, next, 0, off);
+            Array.Copy(Bytes, off + UnitRecordSize, next, off, Bytes.Length - off - UnitRecordSize);
+            Bytes = next;
+            WriteUnitCount(UnitCount - 1);
+            return true;
+        }
+
+        public bool HasUnitAt(uint x, uint y)
+        {
+            for (int i = 0; i < UnitCount; i++)
+            {
+                if (GetUnitX(i) == x && GetUnitY(i) == y) return true;
+            }
+            return false;
+        }
+
+        private void WriteUnitCount(uint value)
+        {
+            UnitCount = value;
+            Array.Copy(BitConverter.GetBytes(value), 0, Bytes, UnitCountOffset, 4);
+        }
+
         /// <summary>部队名（+0x18，32 B，空=游戏自动生成）。</summary>
         public string GetUnitName(int index)
         {

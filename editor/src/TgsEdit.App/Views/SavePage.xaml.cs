@@ -46,6 +46,7 @@ namespace TgsEdit.App.Views
             Chrome.WriteRequested += Chrome_WriteRequested;
             Chrome.RevertRequested += Chrome_RevertRequested;
             Chrome.ReloadRequested += Chrome_ReloadRequested;
+            Chrome.RestoreRequested += Chrome_RestoreRequested;
             Chrome.TabRequested += Chrome_TabRequested;
 
             var compare = new Button { Style = Ui.Style("Button.Ghost"), Height = 28, Padding = new Thickness(10, 0, 10, 0) };
@@ -726,6 +727,17 @@ namespace TgsEdit.App.Views
         private void Chrome_ReloadRequested(object sender, EventArgs e)
         {
             if (SaveWrite.ConfirmReload(Window.GetWindow(this), _tgs)) RefreshAll();
+        }
+
+        private void Chrome_RestoreRequested(object sender, EventArgs e)
+        {
+            if (_tgs == null || Shell == null || Shell.Game == null) return;
+            BackupRestore.ShowPicker(Chrome.RestoreAnchor, Shell.Game.RootPath, _tgs.FilePath,
+                delegate(string path)
+                {
+                    if (SaveWrite.ConfirmRestoreBackup(Window.GetWindow(this), _tgs, Shell.Game, path))
+                        RefreshAll();
+                });
         }
 
         private void Chrome_TabRequested(object sender, TabEventArgs e)

@@ -1,11 +1,11 @@
-﻿# editor\ —— 世纪战略数据编辑器（TgsEdit）
+# editor\ —— 世纪战略数据编辑器（TgsEdit）
 
-> **发布：v2.2（2026-12-02）** 便携包见 [GitHub Releases v2.2](https://github.com/ChillWhiteDid/ShiJiZhanLue-Win11-Toolkit/releases/tag/v2.2)，运行需要 **.NET Framework 4.8**；包内不含游戏本体。本版修复游戏渲染道路/河流定位，玩家蓝/敌人红，地形页新增选择/地形刷/撤销重做/滚轮缩放与边缘平移，帧字段改名并支持滚轮调整。打包命令：`powershell -NoProfile -ExecutionPolicy Bypass -File dist\make-editor-release.ps1 -Version 2.2`。
+> **发布：v2.3（2026-12-03）** 便携包见 [GitHub Releases v2.3](https://github.com/ChillWhiteDid/ShiJiZhanLue-Win11-Toolkit/releases/tag/v2.3)，运行需要 **.NET Framework 4.8**；包内不含游戏本体。本版新增关卡地图内单位编辑（类型/等级/变体下拉、变体缩略图、新增/删除/单位刷）与全编辑器「备份恢复」，并保留 2.2 的道路/河流渲染修复、玩家蓝/敌人红、地形刷、撤销重做与缩放平移。打包命令：`powershell -NoProfile -ExecutionPolicy Bypass -File dist\make-editor-release.ps1 -Version 2.3`。
 
 **.NET Framework 4.8 + WPF** 桌面编辑器：打开游戏目录，编辑 `.mis` 任务/关卡、`.Tgs` 存档、`.ren` 单位数值，并按规范安全写回（备份到 `<游戏根>\backup\`，原子替换 + 重读校验）。
 设计依据：[`../doc/editor/编辑器UI开发说明.md`](../doc/editor/编辑器UI开发说明.md) + [`../doc/editor/design/shijizhanlue-editor/`](../doc/editor/design/shijizhanlue-editor/)。
 
-## 当前状态（2026-12-02，阶段 1–8 完成）
+## 当前状态（2026-12-03，阶段 1–8 完成）
 
 | 项 | 状态 |
 |---|---|
@@ -13,9 +13,9 @@
 | 共用外壳（标题栏 32 / 左导航 212 / 主区 / 状态栏 28，8 项导航 + 跳转表） | ✅ |
 | 开始页（`empty.html`，v1 与「关于」共用） | ✅ |
 | 游戏目录页（`game-folder.html`，真实扫描 + 检查器） | ✅ |
-| 关卡 · 地形（`level-terrain.html`，六角地图 + 单元格 5 字节编辑 + 脏计数 + 写盘） | ✅ |
+| 关卡 · 地形（`level-terrain.html`，六角地图 + 单元格 5 字节编辑 + 地图内单位编辑/新增/删除/单位刷 + 脏计数 + 写盘） | ✅ |
 | 关卡 · 城市（`level-cities.html`，城市表 + 名称/阵营/坐标/8 建筑槽/定位小地图） | ✅ |
-| 关卡 · 单位（`level-units.html`，搜索/阵营筛选/有改动 + 坐标编组/名称/7 属性/15 战术标志/分布） | ✅ |
+| 关卡 · 单位（`level-units.html`，搜索/阵营筛选/有改动 + 坐标编组/名称/7 属性/15 战术标志/分布） | ✅ 浏览与字段编辑 |
 | 关卡 · 摘要与文本（`level-brief.html`，概览 + 7×7 关系矩阵 + 玩家阵营 + 四段文本） | ✅ |
 | 存档 · 头部与资金（`save.html`，文件结构条 + 7 阵容资金 + 头部参数 + 四段文本 + 改动清单） | ✅ |
 | 存档 · 城市（`save-cities.html`，城市表 + 归属 + 8 建筑槽 + 游戏内效果预览） | ✅ |

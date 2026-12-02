@@ -139,6 +139,14 @@
               <TextBlock Text="重载" Margin="6,0,0,0" />
             </StackPanel>
           </Button>
+          <Button x:Name="RestoreBackupButton" Style="{StaticResource Button.Base}" Padding="10,0" Margin="8,0,0,0"
+                  Click="RestoreBackup_Click" ToolTip="从游戏根目录 backup\ 中恢复 TgsUnit.ren 的历史备份">
+            <StackPanel Orientation="Horizontal">
+              <c:IconPresenter Width="14" Height="14" Data="{StaticResource Icon.i-history}"
+                               Stroke="{StaticResource Brush.Text}" />
+              <TextBlock Text="备份恢复" Margin="6,0,0,0" />
+            </StackPanel>
+          </Button>
         </StackPanel>
       </Grid>
 

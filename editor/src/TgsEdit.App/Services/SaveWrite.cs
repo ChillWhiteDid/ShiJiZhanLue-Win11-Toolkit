@@ -61,6 +61,39 @@ namespace TgsEdit.App.Services
             return true;
         }
 
+        public static bool ConfirmRestoreBackup(Window owner, TgsFile tgs, GameDirectoryInfo game, string backupPath)
+        {
+            if (tgs == null || game == null || string.IsNullOrEmpty(backupPath)) return false;
+            string extra = tgs.IsDirty ? "\n当前未保存的改动会丢失。" : string.Empty;
+            MessageBoxResult r = MessageBox.Show(owner,
+                "从备份恢复 " + Path.GetFileName(tgs.FilePath) + "？\n\n备份：" + Path.GetFileName(backupPath) +
+                "\n当前文件会先被备份，再整体替换为所选备份内容。" + extra,
+                "备份恢复", MessageBoxButton.YesNo, MessageBoxImage.Warning);
+            if (r != MessageBoxResult.Yes) return false;
+            byte[] bytes;
+            try { bytes = File.ReadAllBytes(backupPath); }
+            catch (Exception ex)
+            {
+                MessageBox.Show(owner, "读取备份失败：" + ex.Message, "备份恢复",
+                    MessageBoxButton.OK, MessageBoxImage.Error);
+                return false;
+            }
+            WriteOutcome outcome = FileIo.WriteAtomic(game.RootPath, tgs.FilePath, bytes,
+                delegate(string tmp) { return VerifyWritten(tmp, bytes); });
+            if (!outcome.Ok)
+            {
+                MessageBox.Show(owner, "恢复失败：" + outcome.Message + "\n\n原文件未被改动。", "备份恢复",
+                    MessageBoxButton.OK, MessageBoxImage.Error);
+                return false;
+            }
+            string reloadError;
+            tgs.Reload(out reloadError);
+            MessageBox.Show(owner,
+                "已从备份恢复。\n\n恢复前文件备份：" + (outcome.BackupPath ?? "(未生成)") +
+                "\n已重读并重新载入。", "备份恢复", MessageBoxButton.OK, MessageBoxImage.Information);
+            return true;
+        }
+
         public static bool ConfirmRevert(Window owner, TgsFile tgs)
         {
             if (tgs == null || !tgs.IsDirty) return false;

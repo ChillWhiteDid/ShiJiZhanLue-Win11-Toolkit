@@ -102,6 +102,14 @@
               <TextBlock Text="重载" Margin="6,0,0,0" />
             </StackPanel>
           </Button>
+          <Button x:Name="RestoreBackupButton" Style="{StaticResource Button.Base}" Padding="10,0" Margin="8,0,0,0"
+                  Click="RestoreBackup_Click" ToolTip="从游戏根目录 backup\ 中选择历史备份并恢复整个文件">
+            <StackPanel Orientation="Horizontal">
+              <c:IconPresenter Width="14" Height="14" Data="{StaticResource Icon.i-history}"
+                               Stroke="{StaticResource Brush.Text}" />
+              <TextBlock Text="备份恢复" Margin="6,0,0,0" />
+            </StackPanel>
+          </Button>
           <Button x:Name="UndoButton" Style="{StaticResource Button.Base}" Padding="10,0" Margin="8,0,0,0"
                   Click="Undo_Click" IsEnabled="False" ToolTip="撤销上一步地形编辑（Ctrl+Z）">
             <StackPanel Orientation="Horizontal">
@@ -555,6 +563,153 @@
                 </DockPanel>
               </Border>
               <StackPanel x:Name="HistPanel" Margin="10,10,10,10" />
+            </StackPanel>
+          </Border>
+        <!-- 单位编辑（直接在地图上选中/新增/批量新增） -->
+          <Border Style="{StaticResource Card}" Margin="0,0,0,12">
+            <StackPanel>
+              <Border Style="{StaticResource CardHead}">
+                <DockPanel>
+                  <TextBlock Text="单位编辑" Style="{StaticResource Text.CardHead}" />
+                  <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                    <Button x:Name="UnitAddButton" Style="{StaticResource Button.IconSmall}" Padding="5,0"
+                            Click="UnitAdd_Click" ToolTip="以选中单位为模板，在地图上新增一个单位">
+                      <c:IconPresenter Width="13" Height="13" Data="{StaticResource Icon.i-plus}"
+                                       Stroke="{StaticResource Brush.Text2}" />
+                    </Button>
+                    <Button x:Name="UnitDeleteButton" Style="{StaticResource Button.IconSmall}" Padding="5,0"
+                            Margin="4,0,0,0" Click="UnitDelete_Click" ToolTip="删除选中的单位">
+                      <c:IconPresenter Width="13" Height="13" Data="{StaticResource Icon.i-trash}"
+                                       Stroke="{StaticResource Brush.Text2}" />
+                    </Button>
+                    <Button x:Name="UnitBrushButton" Style="{StaticResource Button.IconSmall}" Padding="5,0"
+                            Margin="4,0,0,0" Click="UnitBrushToggle_Click"
+                            ToolTip="单位刷：点击/拖动地图批量新增（已有单位格跳过）">
+                      <c:IconPresenter Width="13" Height="13" Data="{StaticResource Icon.i-grid}"
+                                       Stroke="{StaticResource Brush.Text2}" />
+                    </Button>
+                  </StackPanel>
+                </DockPanel>
+              </Border>
+              <StackPanel Margin="12">
+                <TextBlock x:Name="UnitHint" FontSize="11" Foreground="{StaticResource Brush.Text3}"
+                           TextWrapping="Wrap" Text="先在地图上点选单位标记；选中空格可新增。" />
+                <StackPanel x:Name="UnitBody" Visibility="Collapsed" Margin="0,8,0,0">
+                  <Grid Margin="0,0,0,8">
+                    <Grid.ColumnDefinitions>
+                      <ColumnDefinition Width="32" />
+                      <ColumnDefinition Width="*" />
+                      <ColumnDefinition Width="10" />
+                      <ColumnDefinition Width="32" />
+                      <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Grid.Column="0" Text="X" Style="{StaticResource FieldLabel}" Width="24" />
+                    <TextBox Grid.Column="1" x:Name="UnitXBox" Style="{StaticResource Input.Text}"
+                             TextAlignment="Right" Tag="x" LostFocus="UnitField_LostFocus" KeyDown="UnitField_KeyDown" />
+                    <TextBlock Grid.Column="3" Text="Y" Style="{StaticResource FieldLabel}" Width="24" />
+                    <TextBox Grid.Column="4" x:Name="UnitYBox" Style="{StaticResource Input.Text}"
+                             TextAlignment="Right" Tag="y" LostFocus="UnitField_LostFocus" KeyDown="UnitField_KeyDown" />
+                  </Grid>
+                  <Grid Margin="0,0,0,8">
+                    <Grid.ColumnDefinitions>
+                      <ColumnDefinition Width="42" />
+                      <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Grid.Column="0" Text="类型" Style="{StaticResource FieldLabel}" Width="34" />
+                    <Button Grid.Column="1" x:Name="UnitTypeButton" Style="{StaticResource SelectButton}"
+                            Click="UnitType_Click">
+                      <Grid>
+                        <Grid.ColumnDefinitions>
+                          <ColumnDefinition Width="*" />
+                          <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock x:Name="UnitTypeText" Grid.Column="0" VerticalAlignment="Center"
+                                   TextTrimming="CharacterEllipsis" Text="—" />
+                        <TextBlock Grid.Column="1" Text="▾" Margin="6,0,0,0" VerticalAlignment="Center"
+                                   Foreground="{StaticResource Brush.Text3}" />
+                      </Grid>
+                    </Button>
+                  </Grid>
+                  <Grid Margin="0,0,0,8">
+                    <Grid.ColumnDefinitions>
+                      <ColumnDefinition Width="42" />
+                      <ColumnDefinition Width="*" />
+                      <ColumnDefinition Width="8" />
+                      <ColumnDefinition Width="42" />
+                      <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Grid.Column="0" Text="等级" Style="{StaticResource FieldLabel}" Width="34" />
+                    <Button Grid.Column="1" x:Name="UnitLevelButton" Style="{StaticResource SelectButton}"
+                            Click="UnitLevel_Click">
+                      <Grid>
+                        <Grid.ColumnDefinitions>
+                          <ColumnDefinition Width="*" />
+                          <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock x:Name="UnitLevelText" Grid.Column="0" VerticalAlignment="Center" Text="—" />
+                        <TextBlock Grid.Column="1" Text="▾" Margin="6,0,0,0" VerticalAlignment="Center"
+                                   Foreground="{StaticResource Brush.Text3}" />
+                      </Grid>
+                    </Button>
+                    <TextBlock Grid.Column="3" Text="变体" Style="{StaticResource FieldLabel}" Width="34" />
+                    <Button Grid.Column="4" x:Name="UnitVariantButton" Style="{StaticResource SelectButton}"
+                            Click="UnitVariant_Click">
+                      <Grid>
+                        <Grid.ColumnDefinitions>
+                          <ColumnDefinition Width="Auto" />
+                          <ColumnDefinition Width="*" />
+                          <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <Border Grid.Column="0" Width="34" Height="24" CornerRadius="2" Margin="0,0,6,0"
+                                Background="{StaticResource Brush.ShotBg}" ClipToBounds="True">
+                          <Image x:Name="UnitVariantImage" Stretch="Uniform" />
+                        </Border>
+                        <TextBlock x:Name="UnitVariantText" Grid.Column="1" VerticalAlignment="Center"
+                                   TextTrimming="CharacterEllipsis" Text="—" />
+                        <TextBlock Grid.Column="2" Text="▾" Margin="6,0,0,0" VerticalAlignment="Center"
+                                   Foreground="{StaticResource Brush.Text3}" />
+                      </Grid>
+                    </Button>
+                  </Grid>
+                  <Grid Margin="0,0,0,8">
+                    <Grid.ColumnDefinitions>
+                      <ColumnDefinition Width="Auto" />
+                      <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Grid.Column="0" Text="队伍" Style="{StaticResource FieldLabel}" Width="56" />
+                    <StackPanel Grid.Column="1" Orientation="Horizontal">
+                      <Border x:Name="UnitTeamSwatch" Width="10" Height="10" CornerRadius="2"
+                              Background="{StaticResource Brush.TeamNeutral}" VerticalAlignment="Center" />
+                      <TextBox x:Name="UnitTeamBox" Style="{StaticResource Input.Text}" Width="52"
+                               Margin="7,0,0,0" TextAlignment="Right" Tag="team"
+                               LostFocus="UnitField_LostFocus" KeyDown="UnitField_KeyDown" ToolTip="队伍编号 0–6" />
+                    </StackPanel>
+                  </Grid>
+                  <Grid Margin="0,0,0,8">
+                    <Grid.ColumnDefinitions>
+                      <ColumnDefinition Width="56" />
+                      <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Grid.Column="0" Text="部队名" Style="{StaticResource FieldLabel}" Width="56" />
+                    <TextBox Grid.Column="1" x:Name="UnitNameBox" Style="{StaticResource Input.Text}"
+                             Tag="name" LostFocus="UnitField_LostFocus" KeyDown="UnitField_KeyDown" />
+                  </Grid>
+                  <Grid Margin="0,0,0,8">
+                    <Grid.ColumnDefinitions>
+                      <ColumnDefinition Width="56" />
+                      <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Grid.Column="0" Text="指挥官" Style="{StaticResource FieldLabel}" Width="56" />
+                    <TextBox Grid.Column="1" x:Name="UnitCommanderBox" Style="{StaticResource Input.Text}"
+                             Tag="commander" LostFocus="UnitField_LostFocus" KeyDown="UnitField_KeyDown" />
+                  </Grid>
+                  <TextBlock Text="7 项属性" FontSize="11" Foreground="{StaticResource Brush.Text2}" Margin="0,4,0,4" />
+                  <UniformGrid x:Name="UnitAttrGrid" Columns="4" Margin="0,0,0,6" />
+                  <TextBlock Text="15 个战术标志（点选切换 0/1）" FontSize="11"
+                             Foreground="{StaticResource Brush.Text2}" Margin="0,4,0,4" />
+                  <UniformGrid x:Name="UnitFlagGrid" Columns="8" />
+                </StackPanel>
+              </StackPanel>
             </StackPanel>
           </Border>
         </StackPanel>

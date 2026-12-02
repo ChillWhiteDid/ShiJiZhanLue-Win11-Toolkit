@@ -60,6 +60,7 @@ namespace TgsEdit.App.Views
             Chrome.WriteRequested += Chrome_WriteRequested;
             Chrome.RevertRequested += Chrome_RevertRequested;
             Chrome.ReloadRequested += Chrome_ReloadRequested;
+            Chrome.RestoreRequested += Chrome_RestoreRequested;
             Chrome.TabRequested += Chrome_TabRequested;
         }
 
@@ -642,6 +643,20 @@ namespace TgsEdit.App.Views
                 _selected = _tgs.CityCount > 0 ? 0 : -1;
                 RefreshAll();
             }
+        }
+
+        private void Chrome_RestoreRequested(object sender, EventArgs e)
+        {
+            if (_tgs == null || Shell == null || Shell.Game == null) return;
+            BackupRestore.ShowPicker(Chrome.RestoreAnchor, Shell.Game.RootPath, _tgs.FilePath,
+                delegate(string path)
+                {
+                    if (SaveWrite.ConfirmRestoreBackup(Window.GetWindow(this), _tgs, Shell.Game, path))
+                    {
+                        _selected = _tgs.CityCount > 0 ? 0 : -1;
+                        RefreshAll();
+                    }
+                });
         }
 
         private void Chrome_TabRequested(object sender, TabEventArgs e)

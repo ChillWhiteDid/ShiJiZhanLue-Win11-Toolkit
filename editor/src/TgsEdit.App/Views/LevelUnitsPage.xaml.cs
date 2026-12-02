@@ -420,6 +420,8 @@ namespace TgsEdit.App.Views
             UpdateInspector();
         }
 
+        // 单位增删 / 单位刷放在「任务关卡 · 地形」页的地图检查器中，单位表页只负责浏览与字段编辑。
+
         private void SearchBox_TextChanged(object sender, TextChangedEventArgs e)
         {
             if (SearchPlaceholder != null)

@@ -37,7 +37,10 @@ namespace TgsEdit.App.Views
         public event EventHandler WriteRequested;
         public event EventHandler RevertRequested;
         public event EventHandler ReloadRequested;
+        public event EventHandler RestoreRequested;
         public event EventHandler<TabEventArgs> TabRequested;
+
+        public FrameworkElement RestoreAnchor { get { return RestoreBackupButton; } }
 
         public SaveChrome()
         {
@@ -86,6 +89,7 @@ namespace TgsEdit.App.Views
             WriteButton.IsEnabled = has && _tgs.IsDirty;
             RevertButton.IsEnabled = has && _tgs.IsDirty;
             ReloadButton.IsEnabled = has;
+            RestoreBackupButton.IsEnabled = has;
         }
 
         public void SetSelectedTab(string pageKey)
@@ -120,6 +124,12 @@ namespace TgsEdit.App.Views
         private void Reload_Click(object sender, RoutedEventArgs e)
         {
             EventHandler h = ReloadRequested;
+            if (h != null) h(this, EventArgs.Empty);
+        }
+
+        private void RestoreBackup_Click(object sender, RoutedEventArgs e)
+        {
+            EventHandler h = RestoreRequested;
             if (h != null) h(this, EventArgs.Empty);
         }
 

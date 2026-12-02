@@ -2,10 +2,12 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using TgsEdit.App.Controls;
 using TgsEdit.App.Services;
@@ -32,6 +34,7 @@ namespace TgsEdit.App.Views
             public string Title;
             public string Sub;
             public Brush Swatch;
+            public BitmapSource Image;
             public Action Action;
         }
 
@@ -68,6 +71,17 @@ namespace TgsEdit.App.Views
         private readonly DispatcherTimer _edgePanTimer;
         private Point _mapMouse;
         private bool _mapMouseInside;
+
+        private int _selUnit = -1;
+        private int _unitBrushTemplate = -1;
+        private bool _unitBrushActive;
+        private bool _suppressUnitUi;
+        private readonly List<TextBox> _unitAttrBoxes = new List<TextBox>();
+        private RenFile _ren;
+        private MfmFile _mfm;
+        private bool _mfmTried;
+        private readonly Dictionary<string, Pa1File> _pa1Cache = new Dictionary<string, Pa1File>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, BitmapSource> _variantThumbs = new Dictionary<string, BitmapSource>(StringComparer.OrdinalIgnoreCase);
 
 
         public bool ConfirmLeave(string action)
@@ -216,6 +230,18 @@ namespace TgsEdit.App.Views
             _mis = mis;
             _current = info;
             Infrastructure.LevelState.LastMissionPath = info.FilePath;
+            _selUnit = -1;
+            _unitBrushActive = false;
+            _ren = null;
+            _mfm = null;
+            _mfmTried = false;
+            _pa1Cache.Clear();
+            _variantThumbs.Clear();
+            if (Shell != null && Shell.Game != null)
+            {
+                string renError;
+                _ren = RenFile.Load(Shell.Game.UnitRenPath, out renError);
+            }
             ResetHistory();
 
             Map.Mis = mis;
@@ -241,6 +267,7 @@ namespace TgsEdit.App.Views
                 SelectCell(Infrastructure.LevelState.PendingCityX, Infrastructure.LevelState.PendingCityY);
                 Infrastructure.LevelState.HasPendingCity = false;
             }
+            SelectUnitAtCell(_selX, _selY);
 
             UpdateMissionHeader();
             UpdateLegend();
@@ -291,6 +318,7 @@ namespace TgsEdit.App.Views
             UpdateDirty();
             UpdateInspector();
             UpdateHistogram();
+            UpdateUnitEditor();
             if (Map != null) Map.InvalidateVisual();
             if (MiniMap != null) MiniMap.InvalidateVisual();
             if (Shell != null) Shell.RefreshStatus();
@@ -298,7 +326,9 @@ namespace TgsEdit.App.Views
 
         private void UpdateDirty()
         {
-            int n = _mis != null ? _mis.ChangedCellCount : 0;
+            int n = _mis != null
+                ? (_mis.Bytes.Length != _mis.Original.Length ? _mis.ChangeCount : _mis.ChangedCellCount)
+                : 0;
             DirtyText.Text = n > 0 ? "未保存 " + n + " 处" : string.Empty;
             bool has = _mis != null;
             WriteButton.IsEnabled = has && _mis.IsDirty;
@@ -313,6 +343,13 @@ namespace TgsEdit.App.Views
         private void Map_CellClicked(object sender, CellEventArgs e)
         {
             if (_mis == null) return;
+
+            if (_unitBrushActive)
+            {
+                AddUnitFromBrush(e.X, e.Y);
+                SelectCell(e.X, e.Y);
+                return;
+            }
 
             if (_tool == MapTool.Pick)
             {
@@ -334,11 +371,19 @@ namespace TgsEdit.App.Views
 
             // 默认：只选中单元格，不刷写
             SelectCell(e.X, e.Y);
+            SelectUnitAtCell(e.X, e.Y);
         }
 
         private void Map_CellDragged(object sender, CellEventArgs e)
         {
-            if (_mis == null || _tool != MapTool.Brush) return;
+            if (_mis == null) return;
+            if (_unitBrushActive)
+            {
+                AddUnitFromBrush(e.X, e.Y);
+                SelectCell(e.X, e.Y);
+                return;
+            }
+            if (_tool != MapTool.Brush) return;
             if (_stroke == null) _stroke = new EditGroup();
             PaintAt(e.X, e.Y);
             SelectCell(e.X, e.Y);
@@ -346,6 +391,7 @@ namespace TgsEdit.App.Views
 
         private void Map_CellDragEnded(object sender, CellEventArgs e)
         {
+            if (_unitBrushActive) return;
             CommitStroke();
         }
 
@@ -572,7 +618,12 @@ namespace TgsEdit.App.Views
                 _brushBytes = null;
                 _brushFromSelection = false;
             }
-            if (Map != null) Map.Cursor = tool == MapTool.Brush ? Cursors.Cross : Cursors.Arrow;
+            if (_unitBrushActive && tool != MapTool.Select)
+            {
+                _unitBrushActive = false;
+                UpdateUnitEditor();
+            }
+            if (Map != null) Map.Cursor = (_unitBrushActive || tool == MapTool.Brush) ? Cursors.Cross : Cursors.Arrow;
             UpdateTerrainBrushButton();
         }
 
@@ -1140,6 +1191,507 @@ namespace TgsEdit.App.Views
             UpdateHistogram();
         }
 
+        // ================= 地图上的单位编辑 =================
+
+        private int FindUnitAt(int x, int y)
+        {
+            if (_mis == null) return -1;
+            for (int i = 0; i < _mis.UnitCount; i++)
+            {
+                if (_mis.GetUnitX(i) == (uint)x && _mis.GetUnitY(i) == (uint)y) return i;
+            }
+            return -1;
+        }
+
+        private void SelectUnitAtCell(int x, int y)
+        {
+            _selUnit = FindUnitAt(x, y);
+            UpdateUnitEditor();
+        }
+
+        private void UpdateUnitEditor()
+        {
+            if (UnitBody == null) return;
+            bool has = _mis != null && _selUnit >= 0 && _selUnit < _mis.UnitCount;
+            bool canAdd = _mis != null && _mis.UnitCount > 0 && _selX >= 0 && _selY >= 0;
+            UnitAddButton.IsEnabled = canAdd;
+            UnitDeleteButton.IsEnabled = has;
+            UnitBrushButton.IsEnabled = _mis != null && _mis.UnitCount > 0;
+            UnitTypeButton.IsEnabled = has && _ren != null;
+            UnitLevelButton.IsEnabled = has;
+            UnitVariantButton.IsEnabled = has && _ren != null;
+            if (!has)
+            {
+                UnitTypeText.Text = "—";
+                UnitLevelText.Text = "—";
+                UnitVariantText.Text = "—";
+                UnitVariantImage.Source = null;
+            }
+
+            if (!has)
+            {
+                UnitBody.Visibility = Visibility.Collapsed;
+                if (_unitBrushActive)
+                    UnitHint.Text = "单位刷已开启：点击/拖动地图格子新增；再点一次网格按钮退出。";
+                else
+                    UnitHint.Text = "先在地图上点选单位标记；选中空格可新增。";
+                return;
+            }
+
+            _suppressUnitUi = true;
+            try
+            {
+                UnitBody.Visibility = Visibility.Visible;
+                UnitXBox.Text = _mis.GetUnitX(_selUnit).ToString(CultureInfo.InvariantCulture);
+                UnitYBox.Text = _mis.GetUnitY(_selUnit).ToString(CultureInfo.InvariantCulture);
+                int group = (int)_mis.GetUnitGroup(_selUnit);
+                int type = (int)_mis.GetUnitType(_selUnit);
+                RenUnitInfo renUnit = FindRenUnit(group, type);
+                UnitTypeText.Text = renUnit != null
+                    ? renUnit.Group + " · " + renUnit.Name
+                    : "组 " + group + " / 编号 " + type + "（.ren 未匹配）";
+                UnitTypeButton.IsEnabled = _ren != null;
+                int level = (int)_mis.GetUnitLevel(_selUnit);
+                int variant = (int)_mis.GetUnitVariant(_selUnit);
+                UnitLevelText.Text = "等级 " + level;
+                UnitLevelButton.IsEnabled = true;
+                UnitVariantText.Text = "变体 " + variant;
+                UnitVariantButton.IsEnabled = _ren != null;
+                UnitVariantImage.Source = null;
+                if (renUnit != null)
+                {
+                    bool filled = _ren.IsSlotFilled(renUnit.Index, level, variant);
+                    string slotName = _ren.GetSlotName(renUnit.Index, level, variant);
+                    UnitVariantText.Text = "变体 " + variant + (filled ? string.Empty : "（空）");
+                    UnitVariantButton.ToolTip = filled && !string.IsNullOrEmpty(slotName) ? slotName : null;
+                    if (filled) UnitVariantImage.Source = GetVariantThumb(renUnit.Index, level, variant);
+                }
+                int team = _mis.GetUnitTeam(_selUnit);
+                UnitTeamBox.Text = team.ToString(CultureInfo.InvariantCulture);
+                UnitTeamSwatch.Background = TeamBrush(team);
+                UnitNameBox.Text = _mis.GetUnitName(_selUnit);
+                UnitCommanderBox.Text = _mis.GetUnitCommander(_selUnit);
+                UnitHint.Text = string.Format("记录 {0} / {1}　0x{2:X}；修改后点「写入关卡」保存。",
+                    _selUnit, _mis.UnitCount, _mis.UnitOffset(_selUnit));
+                if (_unitBrushActive)
+                    UnitHint.Text += "　单位刷开启中（再次点网格按钮关闭）。";
+
+                EnsureUnitExtraControls();
+                for (int i = 0; i < _unitAttrBoxes.Count; i++)
+                    _unitAttrBoxes[i].Text = _mis.GetUnitAttribute(_selUnit, i).ToString(CultureInfo.InvariantCulture);
+                for (int i = 0; i < 15; i++)
+                {
+                    CheckBox cb = UnitFlagGrid.Children[i] as CheckBox;
+                    if (cb != null) cb.IsChecked = _mis.GetUnitFlag(_selUnit, i) != 0;
+                }
+            }
+            finally
+            {
+                _suppressUnitUi = false;
+            }
+        }
+
+        private void EnsureUnitExtraControls()
+        {
+            if (_unitAttrBoxes.Count == 0)
+            {
+                for (int slot = 0; slot < 7; slot++)
+                {
+                    int s = slot;
+                    var box = new TextBox
+                    {
+                        Style = Ui.Style("Input.Text"),
+                        TextAlignment = TextAlignment.Right,
+                        Margin = new Thickness(0, 0, 6, 6),
+                        ToolTip = "属性 " + (slot + 1)
+                    };
+                    box.LostFocus += delegate { ApplyUnitAttribute(s, box); };
+                    box.KeyDown += delegate(object sender, KeyEventArgs e)
+                    {
+                        if (e.Key == Key.Enter) { ApplyUnitAttribute(s, box); Keyboard.ClearFocus(); }
+                    };
+                    _unitAttrBoxes.Add(box);
+                    UnitAttrGrid.Children.Add(box);
+                }
+            }
+            if (UnitFlagGrid.Children.Count == 0)
+            {
+                for (int slot = 0; slot < 15; slot++)
+                {
+                    int s = slot;
+                    var cb = new CheckBox
+                    {
+                        Style = Ui.Style("Check"),
+                        Content = (slot + 1).ToString(CultureInfo.InvariantCulture),
+                        Margin = new Thickness(0, 0, 2, 2),
+                        ToolTip = "战术标志 " + (slot + 1)
+                    };
+                    cb.Checked += delegate { ApplyUnitFlag(s, true); };
+                    cb.Unchecked += delegate { ApplyUnitFlag(s, false); };
+                    UnitFlagGrid.Children.Add(cb);
+                }
+            }
+        }
+
+        private void UnitField_LostFocus(object sender, RoutedEventArgs e) { ApplyUnitField(sender as TextBox); }
+
+        private void UnitField_KeyDown(object sender, KeyEventArgs e)
+        {
+            if (e.Key == Key.Enter)
+            {
+                ApplyUnitField(sender as TextBox);
+                Keyboard.ClearFocus();
+            }
+        }
+
+        private void ApplyUnitField(TextBox box)
+        {
+            if (_suppressUnitUi || _mis == null || _selUnit < 0 || _selUnit >= _mis.UnitCount || box == null) return;
+            string tag = box.Tag as string ?? string.Empty;
+            bool changed = false;
+            switch (tag)
+            {
+                case "x":
+                case "y":
+                {
+                    uint v;
+                    if (!uint.TryParse(box.Text.Trim(), out v) || v >= _mis.W) break;
+                    if (tag == "x") { _mis.SetUnitX(_selUnit, v); changed = true; }
+                    else { _mis.SetUnitY(_selUnit, v); changed = true; }
+                    break;
+                }
+                case "group": changed = SetUnitNumber(box, _mis.SetUnitGroup, _mis.GetUnitGroup); break;
+                case "team":
+                {
+                    uint v;
+                    if (!uint.TryParse(box.Text.Trim(), out v) || v > 6) break;
+                    _mis.SetUnitTeam(_selUnit, (byte)v);
+                    changed = true;
+                    break;
+                }
+                case "name": _mis.SetUnitName(_selUnit, box.Text); changed = true; break;
+                case "commander": _mis.SetUnitCommander(_selUnit, box.Text); changed = true; break;
+            }
+            if (changed) AfterUnitEdit();
+            else UpdateUnitEditor();
+        }
+
+        private bool SetUnitNumber(TextBox box, Action<int, uint> setter, Func<int, uint> getter)
+        {
+            uint v;
+            if (!uint.TryParse(box.Text.Trim(), out v)) return false;
+            setter(_selUnit, v);
+            return getter(_selUnit) == v;
+        }
+
+        private void ApplyUnitAttribute(int slot, TextBox box)
+        {
+            if (_suppressUnitUi || _mis == null || _selUnit < 0) return;
+            uint v;
+            if (!uint.TryParse(box.Text.Trim(), out v)) return;
+            _mis.SetUnitAttribute(_selUnit, slot, v);
+            AfterUnitEdit();
+        }
+
+        private void ApplyUnitFlag(int slot, bool on)
+        {
+            if (_suppressUnitUi || _mis == null || _selUnit < 0) return;
+            _mis.SetUnitFlag(_selUnit, slot, on ? 1u : 0u);
+            AfterUnitEdit();
+        }
+
+        private void AfterUnitEdit()
+        {
+            if (Map != null) Map.InvalidateVisual();
+            if (MiniMap != null) MiniMap.InvalidateVisual();
+            UpdateDirty();
+            UpdateUnitEditor();
+            if (Shell != null) Shell.RefreshStatus();
+        }
+
+        private RenUnitInfo FindRenUnit(int group, int type)
+        {
+            if (_ren == null) return null;
+            foreach (RenUnitInfo unit in _ren.Units)
+            {
+                if (unit.GroupIndex == group && unit.UnitIndexInGroup == type) return unit;
+            }
+            return null;
+        }
+
+        private void UnitType_Click(object sender, RoutedEventArgs e)
+        {
+            if (_mis == null || _selUnit < 0 || _selUnit >= _mis.UnitCount || _ren == null) return;
+            int index = _selUnit;
+            var items = new List<OptionItem>();
+            foreach (RenUnitInfo unit in _ren.Units)
+            {
+                RenUnitInfo target = unit;
+                items.Add(new OptionItem
+                {
+                    Title = target.Group + " · " + target.Name,
+                    Sub = "组 " + target.GroupIndex + " / 编号 " + target.UnitIndexInGroup,
+                    Swatch = Ui.Brush("Brush.Text3"),
+                    Action = delegate
+                    {
+                        if (_mis == null || index < 0 || index >= _mis.UnitCount) return;
+                        _mis.SetUnitGroup(index, (uint)target.GroupIndex);
+                        _mis.SetUnitType(index, (uint)target.UnitIndexInGroup);
+                        NormalizeSlotForUnit(index);
+                        if (_selUnit == index) AfterUnitEdit();
+                    }
+                });
+            }
+            ShowOptions(UnitTypeButton, items, 280);
+        }
+
+        private List<int> ValidVariants(int unitIndex, int level)
+        {
+            var list = new List<int>();
+            if (_ren == null) return list;
+            // 游戏只读取变体列 0..4；5..7 是 .ren 备用列，不作为可选变体。
+            for (int v = 0; v < 5; v++)
+            {
+                if (_ren.IsSlotFilled(unitIndex, level, v)) list.Add(v);
+            }
+            return list;
+        }
+
+        private void NormalizeSlotForUnit(int index)
+        {
+            if (_mis == null || _ren == null || index < 0 || index >= _mis.UnitCount) return;
+            RenUnitInfo unit = FindRenUnit((int)_mis.GetUnitGroup(index), (int)_mis.GetUnitType(index));
+            if (unit == null) return;
+            int level = (int)_mis.GetUnitLevel(index);
+            int variant = (int)_mis.GetUnitVariant(index);
+            List<int> variants = ValidVariants(unit.Index, level);
+            if (variants.Count > 0)
+            {
+                if (!variants.Contains(variant)) _mis.SetUnitVariant(index, (uint)variants[0]);
+                return;
+            }
+            for (int lv = 1; lv <= RenFile.LevelCount; lv++)
+            {
+                variants = ValidVariants(unit.Index, lv);
+                if (variants.Count == 0) continue;
+                _mis.SetUnitLevel(index, (uint)lv);
+                _mis.SetUnitVariant(index, (uint)variants[0]);
+                return;
+            }
+        }
+
+        private void UnitLevel_Click(object sender, RoutedEventArgs e)
+        {
+            if (_mis == null || _selUnit < 0 || _selUnit >= _mis.UnitCount) return;
+            int index = _selUnit;
+            RenUnitInfo unit = FindRenUnit((int)_mis.GetUnitGroup(index), (int)_mis.GetUnitType(index));
+            var items = new List<OptionItem>();
+            int current = (int)_mis.GetUnitLevel(index);
+            for (int lv = 1; lv <= RenFile.LevelCount; lv++)
+            {
+                int level = lv;
+                int filled = unit != null ? ValidVariants(unit.Index, level).Count : 0;
+                items.Add(new OptionItem
+                {
+                    Title = "等级 " + level + (level == current ? "　✓" : string.Empty),
+                    Sub = unit == null ? null : (filled > 0 ? "有效变体 " + filled + " 个" : "无有效变体"),
+                    Swatch = level == current ? Ui.Brush("Brush.Primary") : Ui.Brush("Brush.Text3"),
+                    Action = delegate
+                    {
+                        if (_mis == null || index < 0 || index >= _mis.UnitCount) return;
+                        _mis.SetUnitLevel(index, (uint)level);
+                        RenUnitInfo target = FindRenUnit((int)_mis.GetUnitGroup(index), (int)_mis.GetUnitType(index));
+                        if (target != null)
+                        {
+                            List<int> variants = ValidVariants(target.Index, level);
+                            if (variants.Count > 0 && !variants.Contains((int)_mis.GetUnitVariant(index)))
+                                _mis.SetUnitVariant(index, (uint)variants[0]);
+                        }
+                        if (_selUnit == index) AfterUnitEdit();
+                    }
+                });
+            }
+            ShowOptions(UnitLevelButton, items, 280);
+        }
+
+        private void UnitVariant_Click(object sender, RoutedEventArgs e)
+        {
+            if (_mis == null || _selUnit < 0 || _selUnit >= _mis.UnitCount || _ren == null) return;
+            int index = _selUnit;
+            RenUnitInfo unit = FindRenUnit((int)_mis.GetUnitGroup(index), (int)_mis.GetUnitType(index));
+            if (unit == null) return;
+            int level = (int)_mis.GetUnitLevel(index);
+            List<int> variants = ValidVariants(unit.Index, level);
+            if (variants.Count == 0)
+            {
+                MessageBox.Show(Window.GetWindow(this), "该单位在等级 " + level + " 没有有效变体（空槽）。", "变体",
+                    MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
+            int current = (int)_mis.GetUnitVariant(index);
+            var items = new List<OptionItem>();
+            foreach (int v in variants)
+            {
+                int variant = v;
+                string slotName = _ren.GetSlotName(unit.Index, level, variant);
+                items.Add(new OptionItem
+                {
+                    Title = "变体 " + variant + (variant == current ? "　✓" : string.Empty) +
+                            (string.IsNullOrEmpty(slotName) ? string.Empty : " · " + slotName),
+                    Sub = "槽 +0x" + _ren.SlotOffset(unit.Index, level, variant).ToString("X"),
+                    Image = GetVariantThumb(unit.Index, level, variant),
+                    Action = delegate
+                    {
+                        if (_mis == null || index < 0 || index >= _mis.UnitCount) return;
+                        _mis.SetUnitVariant(index, (uint)variant);
+                        if (_selUnit == index) AfterUnitEdit();
+                    }
+                });
+            }
+            ShowOptions(UnitVariantButton, items, 360);
+        }
+
+        private void EnsureMfm()
+        {
+            if (_mfmTried) return;
+            _mfmTried = true;
+            if (Shell == null || Shell.Game == null) return;
+            string error;
+            _mfm = MfmFile.Open(Shell.Game.MfmPath, out error);
+        }
+
+        private MfmEntry FindMfmEntry(string name)
+        {
+            if (_mfm == null || string.IsNullOrEmpty(name)) return null;
+            foreach (MfmEntry entry in _mfm.Entries)
+            {
+                if (entry.Path.EndsWith("/" + name, StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(entry.Name, name, StringComparison.OrdinalIgnoreCase))
+                    return entry;
+            }
+            return null;
+        }
+
+        private static string FileNameOf(string pakPath, string newExt)
+        {
+            if (string.IsNullOrEmpty(pakPath)) return null;
+            string name = pakPath.Replace('\\', '/');
+            int slash = name.LastIndexOf('/');
+            if (slash >= 0) name = name.Substring(slash + 1);
+            int dot = name.LastIndexOf('.');
+            if (dot > 0) name = name.Substring(0, dot);
+            return name + newExt;
+        }
+
+        private BitmapSource GetVariantThumb(int unitIndex, int level, int variant)
+        {
+            string key = unitIndex + "|" + level + "|" + variant;
+            BitmapSource cached;
+            if (_variantThumbs.TryGetValue(key, out cached)) return cached;
+            if (_ren == null || !_ren.IsSlotFilled(unitIndex, level, variant)) return null;
+            string pic = _ren.GetSlotPicPath(unitIndex, level, variant);
+            string anim = _ren.GetSlotAnimPath(unitIndex, level, variant);
+            string assetName = FileNameOf(string.IsNullOrEmpty(pic) ? anim : pic, ".pa1");
+            EnsureMfm();
+            MfmEntry entry = FindMfmEntry(assetName);
+            if (entry == null) return null;
+            Pa1File pa1;
+            if (!_pa1Cache.TryGetValue(entry.Path, out pa1))
+            {
+                string error;
+                pa1 = Pa1File.Load(_mfm.ReadEntry(entry), out error);
+                if (pa1 == null) return null;
+                _pa1Cache[entry.Path] = pa1;
+            }
+            Pa1Frame frame = pa1.DecodeFrame(0, 1);
+            if (frame == null) return null;
+            BitmapSource bmp = ImageAssetService.BitmapFromArgb(frame.Argb, frame.Width, frame.Height);
+            if (bmp != null) bmp.Freeze();
+            _variantThumbs[key] = bmp;
+            return bmp;
+        }
+
+        private void UnitAdd_Click(object sender, RoutedEventArgs e)
+        {
+            if (_mis == null || _mis.UnitCount == 0 || _selX < 0) return;
+            int template = _selUnit >= 0 ? _selUnit : 0;
+            int x = _selX, y = _selY;
+            if (_mis.HasUnitAt((uint)x, (uint)y) && !UnitFindFreeCell(x, y, out x, out y)) return;
+            int index = _mis.AddUnitFromTemplate(template, (uint)x, (uint)y, true);
+            if (index < 0) return;
+            _selUnit = index;
+            SelectCell(x, y);
+            AfterUnitEdit();
+        }
+
+        private void UnitDelete_Click(object sender, RoutedEventArgs e)
+        {
+            if (_mis == null || _selUnit < 0 || _selUnit >= _mis.UnitCount) return;
+            string name = _mis.GetUnitName(_selUnit);
+            if (string.IsNullOrEmpty(name)) name = "记录 " + _selUnit;
+            MessageBoxResult r = MessageBox.Show(Window.GetWindow(this),
+                "删除单位「" + name + "」？\n\n单位表会缩短 0x118 字节；写入前会备份原文件。",
+                "删除单位", MessageBoxButton.YesNo, MessageBoxImage.Warning);
+            if (r != MessageBoxResult.Yes) return;
+            if (!_mis.RemoveUnit(_selUnit)) return;
+            _selUnit = -1;
+            AfterUnitEdit();
+        }
+
+        private void UnitBrushToggle_Click(object sender, RoutedEventArgs e)
+        {
+            if (_mis == null || _mis.UnitCount == 0) return;
+            if (_unitBrushActive)
+            {
+                _unitBrushActive = false;
+                if (Map != null) Map.Cursor = Cursors.Arrow;
+                UpdateUnitEditor();
+                return;
+            }
+            _unitBrushTemplate = _selUnit >= 0 ? _selUnit : 0;
+            _unitBrushActive = true;
+            _tool = MapTool.Select;
+            if (ToolSelect != null) ToolSelect.IsChecked = true;
+            if (Map != null) Map.Cursor = Cursors.Cross;
+            UpdateUnitEditor();
+        }
+
+        private void AddUnitFromBrush(int x, int y)
+        {
+            if (_mis == null || !_unitBrushActive || _unitBrushTemplate < 0) return;
+            if (x < 0 || y < 0 || x >= _mis.W || y >= _mis.H) return;
+            if (_mis.HasUnitAt((uint)x, (uint)y)) return;
+            int index = _mis.AddUnitFromTemplate(_unitBrushTemplate, (uint)x, (uint)y, true);
+            if (index < 0) return;
+            AfterUnitEdit();
+        }
+
+        private bool UnitFindFreeCell(int sx, int sy, out int fx, out int fy)
+        {
+            fx = 0;
+            fy = 0;
+            if (_mis == null) return false;
+            int w = (int)_mis.W, h = (int)_mis.H;
+            int max = Math.Max(w, h);
+            for (int r = 0; r <= max; r++)
+            {
+                for (int dy = -r; dy <= r; dy++)
+                {
+                    for (int dx = -r; dx <= r; dx++)
+                    {
+                        if (Math.Max(Math.Abs(dx), Math.Abs(dy)) != r) continue;
+                        int x = sx + dx, y = sy + dy;
+                        if (x < 0 || y < 0 || x >= w || y >= h) continue;
+                        if (_mis.HasUnitAt((uint)x, (uint)y)) continue;
+                        fx = x;
+                        fy = y;
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
+
         // ================= 恢复 / 重载 / 写盘 =================
 
         private void Revert_Click(object sender, RoutedEventArgs e)
@@ -1153,6 +1705,78 @@ namespace TgsEdit.App.Views
             ResetHistory();
             SelectCell(_selX, _selY);
             RefreshAll();
+        }
+
+        private void RestoreBackup_Click(object sender, RoutedEventArgs e)
+        {
+            if (_mis == null || Shell == null || Shell.Game == null) return;
+            string backupDir = Path.Combine(Shell.Game.RootPath, "backup");
+            if (!Directory.Exists(backupDir))
+            {
+                MessageBox.Show(Window.GetWindow(this), "游戏根目录的 backup\\ 文件夹不存在。", "备份恢复",
+                    MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
+            string name = Path.GetFileName(_mis.FilePath);
+            string[] files = Directory.GetFiles(backupDir, name + ".*.bak", SearchOption.TopDirectoryOnly);
+            if (files.Length == 0)
+            {
+                MessageBox.Show(Window.GetWindow(this), "backup\\ 中没有 " + name + " 的备份。", "备份恢复",
+                    MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
+            Array.Sort(files, delegate(string a, string b)
+            {
+                return File.GetLastWriteTime(b).CompareTo(File.GetLastWriteTime(a));
+            });
+            var items = new List<OptionItem>();
+            foreach (string file in files)
+            {
+                string captured = file;
+                items.Add(new OptionItem
+                {
+                    Title = Path.GetFileName(captured),
+                    Sub = FormatUtil.Size(new FileInfo(captured).Length) + " · " +
+                          File.GetLastWriteTime(captured).ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.CurrentCulture),
+                    Swatch = Ui.Brush("Brush.Text3"),
+                    Action = delegate { RestoreBackupFile(captured); }
+                });
+            }
+            ShowOptions(RestoreBackupButton, items, 380);
+        }
+
+        private void RestoreBackupFile(string backupPath)
+        {
+            if (_mis == null || Shell == null || Shell.Game == null) return;
+            MessageBoxResult r = MessageBox.Show(Window.GetWindow(this),
+                "从备份恢复 " + Path.GetFileName(_mis.FilePath) + "？\n\n备份：" + Path.GetFileName(backupPath) +
+                "\n当前文件会先被备份，再整体替换为所选备份内容；恢复后自动重读。",
+                "备份恢复", MessageBoxButton.YesNo, MessageBoxImage.Warning);
+            if (r != MessageBoxResult.Yes) return;
+            byte[] bytes;
+            try { bytes = File.ReadAllBytes(backupPath); }
+            catch (Exception ex)
+            {
+                MessageBox.Show(Window.GetWindow(this), "读取备份失败：" + ex.Message, "备份恢复",
+                    MessageBoxButton.OK, MessageBoxImage.Error);
+                return;
+            }
+            WriteOutcome outcome = FileIo.WriteAtomic(Shell.Game.RootPath, _mis.FilePath, bytes,
+                delegate(string tmp) { return File.ReadAllBytes(tmp).SequenceEqual(bytes); });
+            if (!outcome.Ok)
+            {
+                MessageBox.Show(Window.GetWindow(this), "恢复失败：" + outcome.Message + "\n\n原文件未被改动。", "备份恢复",
+                    MessageBoxButton.OK, MessageBoxImage.Error);
+                return;
+            }
+            string reloadError;
+            _mis.Reload(out reloadError);
+            _selUnit = -1;
+            ResetHistory();
+            RefreshAll();
+            MessageBox.Show(Window.GetWindow(this),
+                "已从备份恢复。\n\n恢复前文件备份：" + (outcome.BackupPath ?? "(未生成)") +
+                "\n已重读并重新载入。", "备份恢复", MessageBoxButton.OK, MessageBoxImage.Information);
         }
 
         private void Reload_Click(object sender, RoutedEventArgs e)
@@ -1274,19 +1898,39 @@ namespace TgsEdit.App.Views
                 OptionItem captured = item;
                 var button = new Button { Style = Ui.Style("MenuItemButton"), HorizontalContentAlignment = HorizontalAlignment.Stretch };
                 var content = new Grid();
-                content.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(10) });
-                content.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-                if (captured.Swatch != null)
+                if (captured.Image != null)
                 {
-                    content.Children.Add(new Border
+                    content.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(44) });
+                    var thumbBox = new Border
                     {
-                        Width = 10,
-                        Height = 10,
-                        CornerRadius = new CornerRadius(2),
-                        Background = captured.Swatch,
+                        Width = 38,
+                        Height = 28,
+                        CornerRadius = new CornerRadius(3),
+                        Background = Ui.Brush("Brush.ShotBg"),
+                        ClipToBounds = true,
                         VerticalAlignment = VerticalAlignment.Center
-                    });
+                    };
+                    var image = new Image { Source = captured.Image, Stretch = Stretch.Uniform };
+                    RenderOptions.SetBitmapScalingMode(image, BitmapScalingMode.NearestNeighbor);
+                    thumbBox.Child = image;
+                    content.Children.Add(thumbBox);
                 }
+                else
+                {
+                    content.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(10) });
+                    if (captured.Swatch != null)
+                    {
+                        content.Children.Add(new Border
+                        {
+                            Width = 10,
+                            Height = 10,
+                            CornerRadius = new CornerRadius(2),
+                            Background = captured.Swatch,
+                            VerticalAlignment = VerticalAlignment.Center
+                        });
+                    }
+                }
+                content.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
                 var texts = new StackPanel { Margin = new Thickness(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
                 texts.Children.Add(new TextBlock { Text = captured.Title, FontSize = 13, TextTrimming = TextTrimming.CharacterEllipsis });
                 if (!string.IsNullOrEmpty(captured.Sub))

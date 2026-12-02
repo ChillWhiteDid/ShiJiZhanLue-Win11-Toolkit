@@ -5,10 +5,12 @@ using System.Reflection;
 using System.Text;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using TgsEdit.App.Views;
+using TgsEdit.Core;
 
 namespace TgsEdit.App
 {
@@ -233,6 +235,100 @@ namespace TgsEdit.App
                         Pump();
                         window.UpdateLayout();
                         sb.AppendLine("map interaction OK : 默认选中 / 地形刷 / 撤销重做 / 缩放滚动");
+
+                        // 地图上点单位 → 右侧「单位编辑」应展开并填入记录。
+                        FieldInfo misField = typeof(LevelTerrainPage).GetField("_mis", BindingFlags.Instance | BindingFlags.NonPublic);
+                        MisFile pageMis = misField != null ? misField.GetValue(page) as MisFile : null;
+                        if (pageMis != null && pageMis.UnitCount > 0)
+                        {
+                            MethodInfo selectTool = typeof(LevelTerrainPage).GetMethod("ToolSelect_Click", BindingFlags.Instance | BindingFlags.NonPublic);
+                            var toolSelectButton = FindByName(window, "ToolSelect") as RadioButton;
+                            if (selectTool != null) selectTool.Invoke(page, new object[] { toolSelectButton, new RoutedEventArgs() });
+                            int ux = (int)pageMis.GetUnitX(0);
+                            int uy = (int)pageMis.GetUnitY(0);
+                            click.Invoke(page, new object[] { map, new Controls.CellEventArgs(ux, uy) });
+                            Pump();
+                            window.UpdateLayout();
+                            var unitBody = FindByName(window, "UnitBody") as FrameworkElement;
+                            var unitXBox = FindByName(window, "UnitXBox") as TextBox;
+                            var unitTypeText = FindByName(window, "UnitTypeText") as TextBlock;
+                            if (unitBody == null || unitBody.Visibility != Visibility.Visible ||
+                                unitXBox == null || unitXBox.Text != ux.ToString())
+                                errors.Add("地图点选单位后单位编辑面板未展开/未填值");
+                            else if (unitTypeText == null || unitTypeText.Text == "—" || unitTypeText.Text.Contains("未匹配"))
+                                errors.Add("单位类型下拉未从 TgsUnit.ren 匹配到名称");
+                            else
+                            {
+                                var unitScroll = FindAncestor<ScrollViewer>(unitBody);
+                                if (unitScroll != null) unitScroll.ScrollToEnd();
+                                Pump();
+                                window.UpdateLayout();
+                                var urtb = new RenderTargetBitmap((int)window.ActualWidth, (int)window.ActualHeight,
+                                    96, 96, PixelFormats.Pbgra32);
+                                urtb.Render(window);
+                                var uenc = new PngBitmapEncoder();
+                                uenc.Frames.Add(BitmapFrame.Create(urtb));
+                                string up = Path.Combine(outDir, "smoke-level-terrain-unit.png");
+                                using (var ufs = new FileStream(up, FileMode.Create, FileAccess.Write)) uenc.Save(ufs);
+                                sb.AppendLine("page OK : level-terrain-unit  地图单位编辑  → " + Path.GetFileName(up));
+                            }
+
+                            // 变体下拉：应只列出有效槽（带缩略图）。
+                            MethodInfo variantClick = typeof(LevelTerrainPage).GetMethod("UnitVariant_Click", BindingFlags.Instance | BindingFlags.NonPublic);
+                            var variantButton = FindByName(window, "UnitVariantButton") as Button;
+                            if (variantClick != null && variantButton != null)
+                            {
+                                variantClick.Invoke(page, new object[] { variantButton, new RoutedEventArgs() });
+                                Pump();
+                                FieldInfo popupField = typeof(LevelTerrainPage).GetField("OptionPopup", BindingFlags.Instance | BindingFlags.NonPublic);
+                                FieldInfo optionListField = typeof(LevelTerrainPage).GetField("OptionList", BindingFlags.Instance | BindingFlags.NonPublic);
+                                var popup = popupField != null ? popupField.GetValue(page) as Popup : null;
+                                var optionList = optionListField != null ? optionListField.GetValue(page) as Panel : null;
+                                if (popup == null || !popup.IsOpen || optionList == null || optionList.Children.Count == 0)
+                                    errors.Add("变体下拉未列出有效变体");
+                                if (popup != null) popup.IsOpen = false;
+                            }
+
+                            // 单位刷：开启 → 点空格 → 单位数 +1 → 关闭并回滚，确认不是只画了按钮。
+                            var unitBrushButton = FindByName(window, "UnitBrushButton") as Button;
+                            MethodInfo brushToggle = typeof(LevelTerrainPage).GetMethod("UnitBrushToggle_Click", BindingFlags.Instance | BindingFlags.NonPublic);
+                            MethodInfo refreshAll = typeof(LevelTerrainPage).GetMethod("RefreshAll", BindingFlags.Instance | BindingFlags.NonPublic);
+                            if (unitBrushButton != null && brushToggle != null)
+                            {
+                                int oldUnits = (int)pageMis.UnitCount;
+                                int emptyX = -1, emptyY = -1;
+                                for (int y = 0; y < pageMis.H && emptyX < 0; y++)
+                                    for (int x = 0; x < pageMis.W; x++)
+                                        if (!pageMis.HasUnitAt((uint)x, (uint)y)) { emptyX = x; emptyY = y; break; }
+                                if (emptyX >= 0)
+                                {
+                                    brushToggle.Invoke(page, new object[] { unitBrushButton, new RoutedEventArgs() });
+                                    click.Invoke(page, new object[] { map, new Controls.CellEventArgs(emptyX, emptyY) });
+                                    if ((int)pageMis.UnitCount != oldUnits + 1)
+                                        errors.Add("单位刷点击空格后单位数未 +1");
+                                    brushToggle.Invoke(page, new object[] { unitBrushButton, new RoutedEventArgs() });
+                                    pageMis.RemoveUnit(oldUnits);
+                                    Pump();
+                                    if (refreshAll != null) refreshAll.Invoke(page, null);
+                                    Pump();
+                                    sb.AppendLine("unit brush OK : 地图批量新增 / 回滚");
+                                }
+                            }
+
+                            // 单位「新增」按钮：在选中单位附近找空格加一条，再回滚。
+                            var unitAddButton = FindByName(window, "UnitAddButton") as Button;
+                            MethodInfo addUnitClick = typeof(LevelTerrainPage).GetMethod("UnitAdd_Click", BindingFlags.Instance | BindingFlags.NonPublic);
+                            if (unitAddButton != null && addUnitClick != null)
+                            {
+                                int before = (int)pageMis.UnitCount;
+                                addUnitClick.Invoke(page, new object[] { unitAddButton, new RoutedEventArgs() });
+                                if ((int)pageMis.UnitCount != before + 1)
+                                    errors.Add("地图单位「新增」按钮未增加单位");
+                                pageMis.RemoveUnit(before);
+                                if (refreshAll != null) refreshAll.Invoke(page, null);
+                                Pump();
+                            }
+                        }
                     }
                 }
                 catch (Exception ex)
