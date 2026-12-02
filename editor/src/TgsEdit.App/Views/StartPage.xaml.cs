@@ -38,7 +38,7 @@ namespace TgsEdit.App.Views
 
         public override string StatusRight
         {
-            get { return Shell != null ? Shell.VersionText : "v2.1"; }
+            get { return Shell != null ? Shell.VersionText : "v2.2"; }
         }
 
         public override void OnActivated()

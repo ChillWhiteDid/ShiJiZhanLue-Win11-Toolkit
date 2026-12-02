@@ -1,8 +1,10 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Reflection;
 using System.Text;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
@@ -176,6 +178,68 @@ namespace TgsEdit.App
                     errors.Add("单位雷达图渲染失败：" + Describe(ex));
                 }
 
+                // 地形页交互：默认点击只选中、地形刷/撤销/重做、滚轮缩放后的滚动范围。
+                try
+                {
+                    window.ViewModel.NavigateTo("level-terrain");
+                    Pump();
+                    window.UpdateLayout();
+                    var page = window.ViewModel.CurrentPage as LevelTerrainPage;
+                    var map = FindByName(window, "Map") as Controls.HexMapView;
+                    var toolSelect = FindByName(window, "ToolSelect") as RadioButton;
+                    var brushButton = FindByName(window, "TerrainBrushButton") as Button;
+                    var undoButton = FindByName(window, "UndoButton") as Button;
+                    var redoButton = FindByName(window, "RedoButton") as Button;
+                    var mapScroll = FindByName(window, "MapScroll") as ScrollViewer;
+                    var zoomLabel = FindByName(window, "ZoomLabel") as RadioButton;
+                    if (page == null || map == null || brushButton == null || undoButton == null || redoButton == null || mapScroll == null)
+                    {
+                        errors.Add("地形页交互检查缺少控件");
+                    }
+                    else
+                    {
+                        MethodInfo click = typeof(LevelTerrainPage).GetMethod("Map_CellClicked", BindingFlags.Instance | BindingFlags.NonPublic);
+                        MethodInfo dragEnd = typeof(LevelTerrainPage).GetMethod("Map_CellDragEnded", BindingFlags.Instance | BindingFlags.NonPublic);
+                        MethodInfo undo = typeof(LevelTerrainPage).GetMethod("Undo_Click", BindingFlags.Instance | BindingFlags.NonPublic);
+                        MethodInfo redo = typeof(LevelTerrainPage).GetMethod("Redo_Click", BindingFlags.Instance | BindingFlags.NonPublic);
+                        MethodInfo brush = typeof(LevelTerrainPage).GetMethod("TerrainBrushButton_Click", BindingFlags.Instance | BindingFlags.NonPublic);
+                        MethodInfo zoom = typeof(LevelTerrainPage).GetMethod("SetZoom", BindingFlags.Instance | BindingFlags.NonPublic);
+
+                        if (toolSelect == null || toolSelect.IsChecked != true)
+                            errors.Add("地形页默认工具不是「选择」");
+                        click.Invoke(page, new object[] { map, new Controls.CellEventArgs(6, 6) });
+                        if (undoButton.IsEnabled || page.StatusRight != "未修改")
+                            errors.Add("默认点击地图不应产生刷写/撤销记录");
+
+                        brush.Invoke(page, new object[] { brushButton, new RoutedEventArgs() });
+                        click.Invoke(page, new object[] { map, new Controls.CellEventArgs(0, 0) });
+                        dragEnd.Invoke(page, new object[] { map, new Controls.CellEventArgs(0, 0) });
+                        if (!undoButton.IsEnabled)
+                            errors.Add("地形刷点击后应可撤销");
+                        undo.Invoke(page, new object[] { undoButton, new RoutedEventArgs() });
+                        if (page.StatusRight != "未修改" || !redoButton.IsEnabled)
+                            errors.Add("撤销后应回到未修改且可重做");
+                        redo.Invoke(page, new object[] { redoButton, new RoutedEventArgs() });
+                        undo.Invoke(page, new object[] { undoButton, new RoutedEventArgs() });
+
+                        zoom.Invoke(page, new object[] { 1.1 });
+                        Pump();
+                        window.UpdateLayout();
+                        if (zoomLabel == null || !(zoomLabel.Content.ToString().Contains("110")))
+                            errors.Add("滚轮/按钮缩放未更新缩放标签");
+                        if (mapScroll.ScrollableWidth <= 0 && mapScroll.ScrollableHeight <= 0)
+                            errors.Add("放大后地图没有可滚动范围");
+                        zoom.Invoke(page, new object[] { 0.75 });
+                        Pump();
+                        window.UpdateLayout();
+                        sb.AppendLine("map interaction OK : 默认选中 / 地形刷 / 撤销重做 / 缩放滚动");
+                    }
+                }
+                catch (Exception ex)
+                {
+                    errors.Add("地形页交互检查失败：" + Describe(ex));
+                }
+
                 // 游戏贴图视图：在地形页点一次「游戏渲染」，确认真实贴图路径可用并留档截图。
                 try
                 {
@@ -199,6 +263,30 @@ namespace TgsEdit.App
                         var mapView = FindByName(window, "Map") as Controls.HexMapView;
                         if (mapView != null && !string.IsNullOrEmpty(Controls.HexMapView.LastRenderError))
                             errors.Add("游戏渲染视图异常：" + Controls.HexMapView.LastRenderError);
+
+                        // 100% 缩放再截一张，检查道路/河流拼接（fit 视图太小，看不出接缝）。
+                        var terrainPage = window.ViewModel.CurrentPage as LevelTerrainPage;
+                        var mapScroll = FindByName(window, "MapScroll") as System.Windows.Controls.ScrollViewer;
+                        if (terrainPage != null && mapScroll != null)
+                        {
+                            MethodInfo setZoom = typeof(LevelTerrainPage).GetMethod("SetZoom", BindingFlags.Instance | BindingFlags.NonPublic);
+                            setZoom.Invoke(terrainPage, new object[] { 1.0 });
+                            Pump();
+                            window.UpdateLayout();
+                            mapScroll.ScrollToHorizontalOffset(520);
+                            mapScroll.ScrollToVerticalOffset(300);
+                            Pump();
+                            window.UpdateLayout();
+                            var zrtb = new RenderTargetBitmap((int)window.ActualWidth, (int)window.ActualHeight,
+                                96, 96, PixelFormats.Pbgra32);
+                            zrtb.Render(window);
+                            var zenc = new PngBitmapEncoder();
+                            zenc.Frames.Add(BitmapFrame.Create(zrtb));
+                            string zp = Path.Combine(outDir, "smoke-level-terrain-game-100.png");
+                            using (var zfs = new FileStream(zp, FileMode.Create, FileAccess.Write)) zenc.Save(zfs);
+                            sb.AppendLine("page OK : level-terrain-game-100  游戏渲染 100%  → " + Path.GetFileName(zp));
+                            setZoom.Invoke(terrainPage, new object[] { 0.75 });
+                        }
                     }
                 }
                 catch (Exception ex)

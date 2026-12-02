@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Windows;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using TgsEdit.App.Services;
@@ -99,6 +100,10 @@ namespace TgsEdit.App.Controls
 
         public event EventHandler<CellEventArgs> CellClicked;
         public event EventHandler<CellEventArgs> CellHovered;
+        /// <summary>按住左键拖到新格子时触发（批量刷写）；首个格子由 CellClicked 处理。</summary>
+        public event EventHandler<CellEventArgs> CellDragged;
+        /// <summary>左键拖动结束（提交一次撤销组）。</summary>
+        public event EventHandler<CellEventArgs> CellDragEnded;
 
         /// <summary>游戏贴图视图最近一次渲染异常（供 app-smoke 诊断；正常为空）。</summary>
         public static string LastRenderError { get; private set; }
@@ -107,10 +112,14 @@ namespace TgsEdit.App.Controls
         private DrawingBrush _stripes;
         private readonly Dictionary<int, Brush> _terrainBrushes = new Dictionary<int, Brush>();
         private readonly Dictionary<int, Brush> _teamBrushes = new Dictionary<int, Brush>();
+        private int _teamCachePlayer = -1;
         private Brush _blockedBrush;
         private Brush _cityInk;
         private Brush _cursorFill;
         private Brush _cursorStroke;
+        private bool _dragging;
+        private int _lastDragX = -1;
+        private int _lastDragY = -1;
 
         public HexMapView()
         {
@@ -170,8 +179,8 @@ namespace TgsEdit.App.Controls
                     {
                         if (x < 0 || x >= m.W) continue;
                         double ccx = GameCellLeft(x, y) + 31;
-                        double ccy = GameCellTop(y) + 26.5;
-                        if (Math.Abs(p.X - ccx) <= 31 && Math.Abs(p.Y - ccy) <= 26.5)
+                        double ccy = GameCellTop(y) + 35;
+                        if (Math.Abs(p.X - ccx) <= 31 && Math.Abs(p.Y - ccy) <= 31)
                         {
                             cx = x;
                             cy = y;
@@ -217,6 +226,10 @@ namespace TgsEdit.App.Controls
             base.OnMouseLeftButtonDown(e);
             int x, y;
             if (!PointToCell(e.GetPosition(this), out x, out y)) return;
+            _dragging = true;
+            _lastDragX = x;
+            _lastDragY = y;
+            CaptureMouse();
             EventHandler<CellEventArgs> h = CellClicked;
             if (h != null) h(this, new CellEventArgs(x, y));
             e.Handled = true;
@@ -226,9 +239,31 @@ namespace TgsEdit.App.Controls
         {
             base.OnMouseMove(e);
             int x, y;
-            if (!PointToCell(e.GetPosition(this), out x, out y)) return;
-            EventHandler<CellEventArgs> h = CellHovered;
-            if (h != null) h(this, new CellEventArgs(x, y));
+            if (PointToCell(e.GetPosition(this), out x, out y))
+            {
+                EventHandler<CellEventArgs> hover = CellHovered;
+                if (hover != null) hover(this, new CellEventArgs(x, y));
+
+                if (_dragging && e.LeftButton == MouseButtonState.Pressed &&
+                    (x != _lastDragX || y != _lastDragY))
+                {
+                    _lastDragX = x;
+                    _lastDragY = y;
+                    EventHandler<CellEventArgs> drag = CellDragged;
+                    if (drag != null) drag(this, new CellEventArgs(x, y));
+                }
+            }
+        }
+
+        protected override void OnMouseLeftButtonUp(System.Windows.Input.MouseButtonEventArgs e)
+        {
+            base.OnMouseLeftButtonUp(e);
+            if (!_dragging) return;
+            _dragging = false;
+            if (IsMouseCaptured) ReleaseMouseCapture();
+            EventHandler<CellEventArgs> h = CellDragEnded;
+            if (h != null) h(this, new CellEventArgs(_lastDragX, _lastDragY));
+            e.Handled = true;
         }
 
         // ================= 绘制 =================
@@ -267,9 +302,25 @@ namespace TgsEdit.App.Controls
 
         private Brush TeamBrush(int team)
         {
+            MisFile m = Mis;
+            int player = m != null ? (int)m.PlayerTeam : -1;
+            if (player != _teamCachePlayer)
+            {
+                _teamBrushes.Clear();
+                _teamCachePlayer = player;
+            }
             Brush b;
             if (_teamBrushes.TryGetValue(team, out b)) return b;
-            b = team >= 0 && team <= 6 ? Ui.Brush("Brush.Team" + team) : Ui.Brush("Brush.TeamNeutral");
+
+            // 游戏语义：玩家阵营固定蓝色；与玩家关系为 0 的阵营是敌人，红色；
+            // 其余阵营沿用主题色（中立/友军/第三方）。
+            if (player >= 0 && player <= 6 && team == player)
+                b = Ui.Brush("Brush.Team1");
+            else if (player >= 0 && player <= 6 && team >= 0 && team <= 6 &&
+                     m.GetRelation(team, player) == 0)
+                b = Ui.Brush("Brush.Team0");
+            else
+                b = team >= 0 && team <= 6 ? Ui.Brush("Brush.Team" + team) : Ui.Brush("Brush.TeamNeutral");
             if (b == null) b = Brushes.Gray;
             _teamBrushes[team] = b;
             return b;
@@ -387,16 +438,35 @@ namespace TgsEdit.App.Controls
                 return;
             }
 
+            // 基础层与地物层必须分两遍画：贴图 63×70 高于格距 53，
+            // 若逐格先底图后地物，下一行的底图会盖掉上一行伸出来的道路/河流。
+            // REA FUN_0041b220：两层都按格左上角绘制；Hill(b3=5) 是 187×176 大图，
+            // 游戏额外偏移 (-62,-53)，使其中心落在当前格中心。
             for (int y = 0; y < m.H; y++)
             {
                 for (int x = 0; x < m.W; x++)
                 {
-                    double cx = GameCellLeft(x, y) + 31;
-                    double cy = GameCellTop(y) + 26.5;
                     BitmapSource baseBmp = assets.BaseTile(m.GetCellByte(x, y, 0), m.GetCellByte(x, y, 1), m.GetCellByte(x, y, 2));
-                    if (baseBmp != null) DrawCentered(dc, baseBmp, cx, cy);
-                    BitmapSource cover = assets.CoverTile(m.GetCellByte(x, y, 3), m.GetCellByte(x, y, 4));
-                    if (cover != null) DrawCentered(dc, cover, cx, cy);
+                    if (baseBmp != null) DrawAt(dc, baseBmp, GameCellLeft(x, y), GameCellTop(y));
+                }
+            }
+            for (int y = 0; y < m.H; y++)
+            {
+                for (int x = 0; x < m.W; x++)
+                {
+                    byte coverType = m.GetCellByte(x, y, 3);
+                    BitmapSource cover = assets.CoverTile(coverType, m.GetCellByte(x, y, 4));
+                    if (cover != null)
+                    {
+                        double left = GameCellLeft(x, y);
+                        double top = GameCellTop(y);
+                        if (coverType == 5)
+                        {
+                            left -= 62;
+                            top -= 53;
+                        }
+                        DrawAt(dc, cover, left, top);
+                    }
                 }
             }
 
@@ -408,7 +478,7 @@ namespace TgsEdit.App.Controls
                     int y = (int)m.GetCityY(i);
                     if (x < 0 || y < 0 || x >= m.W || y >= m.H) continue;
                     double cx = GameCellLeft(x, y) + 31;
-                    double cy = GameCellTop(y) + 26.5;
+                    double cy = GameCellTop(y) + 35;
                     Brush fill = TeamBrush((int)m.GetCityOwner(i));
                     dc.DrawRoundedRectangle(fill, new Pen(_cityInk, 1.4), new Rect(cx - 11, cy - 9, 22, 18), 3, 3);
                     dc.DrawEllipse(Brushes.White, null, new Point(cx, cy), 3, 3);
@@ -423,7 +493,7 @@ namespace TgsEdit.App.Controls
                     int y = (int)m.GetUnitY(i);
                     if (x < 0 || y < 0 || x >= m.W || y >= m.H) continue;
                     double cx = GameCellLeft(x, y) + 31;
-                    double cy = GameCellTop(y) + 26.5;
+                    double cy = GameCellTop(y) + 35;
                     BitmapSource sprite = assets.UnitSprite((int)m.GetUnitGroup(i), (int)m.GetUnitType(i),
                         (int)m.GetUnitLevel(i), (int)m.GetUnitVariant(i));
                     Brush team = TeamBrush(m.GetUnitTeam(i));
@@ -438,7 +508,7 @@ namespace TgsEdit.App.Controls
             if (sx >= 0 && sy >= 0 && sx < m.W && sy < m.H)
             {
                 double cx = GameCellLeft(sx, sy) + 31;
-                double cy = GameCellTop(sy) + 26.5;
+                double cy = GameCellTop(sy) + 35;
                 var geo = new StreamGeometry();
                 using (StreamGeometryContext g = geo.Open())
                 {
@@ -453,6 +523,11 @@ namespace TgsEdit.App.Controls
                 dc.DrawGeometry(_cursorFill, new Pen(_cursorStroke, 2), geo);
             }
             dc.Pop();
+        }
+
+        private static void DrawAt(DrawingContext dc, BitmapSource bmp, double left, double top)
+        {
+            dc.DrawImage(bmp, new Rect(left, top, bmp.PixelWidth, bmp.PixelHeight));
         }
 
         private static void DrawCentered(DrawingContext dc, BitmapSource bmp, double cx, double cy)

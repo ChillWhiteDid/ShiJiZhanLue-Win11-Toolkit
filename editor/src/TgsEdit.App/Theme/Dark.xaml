@@ -45,7 +45,7 @@
 
   <Color x:Key="Color.Team0">#FFE05C5C</Color>
   <Color x:Key="Color.Team1">#FF4A8BF0</Color>
-  <Color x:Key="Color.Team2">#FF57B06A</Color>
+  <Color x:Key="Color.Team2">#FFE05C5C</Color>
   <Color x:Key="Color.Team3">#FFD6A43C</Color>
   <Color x:Key="Color.Team4">#FFA072DD</Color>
   <Color x:Key="Color.Team5">#FF47B5C0</Color>

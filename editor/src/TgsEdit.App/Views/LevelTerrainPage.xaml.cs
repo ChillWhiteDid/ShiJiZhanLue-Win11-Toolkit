@@ -6,6 +6,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Threading;
 using TgsEdit.App.Controls;
 using TgsEdit.App.Services;
 using TgsEdit.Core;
@@ -34,10 +35,23 @@ namespace TgsEdit.App.Views
             public Action Action;
         }
 
+        private sealed class CellEdit
+        {
+            public int X;
+            public int Y;
+            public byte[] Old;
+            public byte[] New;
+        }
+
+        private sealed class EditGroup
+        {
+            public readonly List<CellEdit> Edits = new List<CellEdit>();
+        }
+
         private MisFile _mis;
         private List<MisMissionInfo> _missions = new List<MisMissionInfo>();
         private MisMissionInfo _current;
-        private MapTool _tool = MapTool.Brush;
+        private MapTool _tool = MapTool.Select;
         private int _brushClass = 7;    // 森林
         private int _brushSize = 1;
         private int _selX = -1;
@@ -45,6 +59,15 @@ namespace TgsEdit.App.Views
         private double _zoom = 0.75;
         private GameMapAssets _gameAssets;
         private bool _gameView;
+
+        private readonly Stack<EditGroup> _undo = new Stack<EditGroup>();
+        private readonly Stack<EditGroup> _redo = new Stack<EditGroup>();
+        private EditGroup _stroke;
+        private byte[] _brushBytes;
+        private bool _brushFromSelection;
+        private readonly DispatcherTimer _edgePanTimer;
+        private Point _mapMouse;
+        private bool _mapMouseInside;
 
 
         public bool ConfirmLeave(string action)
@@ -55,6 +78,30 @@ namespace TgsEdit.App.Views
         public LevelTerrainPage()
         {
             InitializeComponent();
+            _edgePanTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(28) };
+            _edgePanTimer.Tick += EdgePanTimer_Tick;
+            Unloaded += delegate { _edgePanTimer.Stop(); };
+        }
+
+        protected override void OnPreviewKeyDown(KeyEventArgs e)
+        {
+            bool control = (Keyboard.Modifiers & ModifierKeys.Control) == ModifierKeys.Control;
+            if (control && !(Keyboard.FocusedElement is TextBox))
+            {
+                if (e.Key == Key.Z)
+                {
+                    Undo();
+                    e.Handled = true;
+                    return;
+                }
+                if (e.Key == Key.Y)
+                {
+                    Redo();
+                    e.Handled = true;
+                    return;
+                }
+            }
+            base.OnPreviewKeyDown(e);
         }
 
         // ================= 页面生命周期 / 状态栏 =================
@@ -169,6 +216,7 @@ namespace TgsEdit.App.Views
             _mis = mis;
             _current = info;
             Infrastructure.LevelState.LastMissionPath = info.FilePath;
+            ResetHistory();
 
             Map.Mis = mis;
             MiniMap.Mis = mis;
@@ -256,6 +304,8 @@ namespace TgsEdit.App.Views
             WriteButton.IsEnabled = has && _mis.IsDirty;
             RevertButton.IsEnabled = has && _mis.IsDirty;
             ReloadButton.IsEnabled = has;
+            if (UndoButton != null) UndoButton.IsEnabled = has && _undo.Count > 0;
+            if (RedoButton != null) RedoButton.IsEnabled = has && _redo.Count > 0;
         }
 
         // ================= 地图交互 =================
@@ -276,23 +326,134 @@ namespace TgsEdit.App.Views
 
             if (_tool == MapTool.Brush)
             {
-                bool changed = false;
-                for (int dx = 0; dx < _brushSize; dx++)
-                {
-                    for (int dy = 0; dy < _brushSize; dy++)
-                    {
-                        changed |= ApplyBrush(e.X + dx, e.Y + dy);
-                    }
-                }
-                if (changed)
-                {
-                    UpdateDirty();
-                    UpdateHistogram();
-                    if (Map != null) Map.InvalidateVisual();
-                }
+                _stroke = new EditGroup();
+                PaintAt(e.X, e.Y);
+                SelectCell(e.X, e.Y);
+                return;
             }
 
+            // 默认：只选中单元格，不刷写
             SelectCell(e.X, e.Y);
+        }
+
+        private void Map_CellDragged(object sender, CellEventArgs e)
+        {
+            if (_mis == null || _tool != MapTool.Brush) return;
+            if (_stroke == null) _stroke = new EditGroup();
+            PaintAt(e.X, e.Y);
+            SelectCell(e.X, e.Y);
+        }
+
+        private void Map_CellDragEnded(object sender, CellEventArgs e)
+        {
+            CommitStroke();
+        }
+
+        /// <summary>在当前格应用一次刷写（单格或 N×N），并把差异记入本次拖动组。</summary>
+        private void PaintAt(int x, int y)
+        {
+            for (int dx = 0; dx < _brushSize; dx++)
+            {
+                for (int dy = 0; dy < _brushSize; dy++)
+                {
+                    int tx = x + dx;
+                    int ty = y + dy;
+                    if (tx < 0 || ty < 0 || tx >= _mis.W || ty >= _mis.H) continue;
+                    byte[] before = ReadCell5(tx, ty);
+                    bool changed = _brushBytes != null ? WriteCell5(tx, ty, _brushBytes) : ApplyBrush(tx, ty);
+                    if (changed)
+                    {
+                        byte[] after = ReadCell5(tx, ty);
+                        if (_stroke != null)
+                            _stroke.Edits.Add(new CellEdit { X = tx, Y = ty, Old = before, New = after });
+                    }
+                }
+            }
+            UpdateDirty();
+            UpdateHistogram();
+            if (Map != null) Map.InvalidateVisual();
+            if (MiniMap != null) MiniMap.InvalidateVisual();
+        }
+
+        private void CommitStroke()
+        {
+            EditGroup group = _stroke;
+            _stroke = null;
+            if (group == null || group.Edits.Count == 0) return;
+            _undo.Push(group);
+            _redo.Clear();
+            UpdateDirty();
+        }
+
+        private byte[] ReadCell5(int x, int y)
+        {
+            var bytes = new byte[5];
+            for (int i = 0; i < 5; i++) bytes[i] = _mis.GetCellByte(x, y, i);
+            return bytes;
+        }
+
+        private bool WriteCell5(int x, int y, byte[] bytes)
+        {
+            bool changed = false;
+            for (int i = 0; i < 5; i++) changed |= _mis.SetCellByte(x, y, i, bytes[i]);
+            return changed;
+        }
+
+        private void PushSingleEdit(int x, int y, byte[] before)
+        {
+            if (_mis == null || x < 0 || y < 0) return;
+            byte[] after = ReadCell5(x, y);
+            bool differs = false;
+            for (int i = 0; i < 5; i++) if (before[i] != after[i]) { differs = true; break; }
+            if (!differs) return;
+            var group = new EditGroup();
+            group.Edits.Add(new CellEdit { X = x, Y = y, Old = before, New = after });
+            _undo.Push(group);
+            _redo.Clear();
+            UpdateDirty();
+        }
+
+        private void ResetHistory()
+        {
+            _undo.Clear();
+            _redo.Clear();
+            _stroke = null;
+            UpdateDirty();
+        }
+
+        private void Undo_Click(object sender, RoutedEventArgs e) { Undo(); }
+        private void Redo_Click(object sender, RoutedEventArgs e) { Redo(); }
+
+        private void Undo()
+        {
+            if (_mis == null || _undo.Count == 0) return;
+            EditGroup group = _undo.Pop();
+            for (int i = group.Edits.Count - 1; i >= 0; i--)
+            {
+                CellEdit edit = group.Edits[i];
+                WriteCell5(edit.X, edit.Y, edit.Old);
+            }
+            _redo.Push(group);
+            AfterHistoryApply();
+        }
+
+        private void Redo()
+        {
+            if (_mis == null || _redo.Count == 0) return;
+            EditGroup group = _redo.Pop();
+            foreach (CellEdit edit in group.Edits) WriteCell5(edit.X, edit.Y, edit.New);
+            _undo.Push(group);
+            AfterHistoryApply();
+        }
+
+        private void AfterHistoryApply()
+        {
+            UpdateDirty();
+            UpdateInspector();
+            UpdateHistogram();
+            if (Map != null) Map.InvalidateVisual();
+            if (MiniMap != null) MiniMap.InvalidateVisual();
+            if (Shell != null) Shell.RefreshStatus();
         }
 
         private void Map_CellHovered(object sender, CellEventArgs e)
@@ -365,6 +526,10 @@ namespace TgsEdit.App.Views
             BrushSwatch.Background = TerrainBrush(_brushClass);
             ToolBrush.IsChecked = true;
             _tool = MapTool.Brush;
+            _brushBytes = null;
+            _brushFromSelection = false;
+            if (Map != null) Map.Cursor = Cursors.Cross;
+            UpdateTerrainBrushButton();
         }
 
         private void BrushButton_Click(object sender, RoutedEventArgs e)
@@ -393,6 +558,56 @@ namespace TgsEdit.App.Views
         {
             RadioButton rb = sender as RadioButton;
             if (rb != null) _brushSize = int.Parse((string)rb.Tag, CultureInfo.InvariantCulture);
+        }
+
+        private void ToolBrush_Click(object sender, RoutedEventArgs e) { SetTool(MapTool.Brush); }
+        private void ToolPick_Click(object sender, RoutedEventArgs e) { SetTool(MapTool.Pick); }
+        private void ToolSelect_Click(object sender, RoutedEventArgs e) { SetTool(MapTool.Select); }
+
+        private void SetTool(MapTool tool)
+        {
+            _tool = tool;
+            if (tool != MapTool.Brush)
+            {
+                _brushBytes = null;
+                _brushFromSelection = false;
+            }
+            if (Map != null) Map.Cursor = tool == MapTool.Brush ? Cursors.Cross : Cursors.Arrow;
+            UpdateTerrainBrushButton();
+        }
+
+        private void TerrainBrushButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (_tool == MapTool.Brush && _brushFromSelection)
+            {
+                SetTool(MapTool.Select);
+                if (ToolSelect != null) ToolSelect.IsChecked = true;
+                return;
+            }
+            if (_mis == null || _selX < 0 || _selY < 0)
+            {
+                TerrainBrushButtonText.Text = "地形刷：先点选一个单元格";
+                return;
+            }
+            _brushBytes = ReadCell5(_selX, _selY);
+            _brushFromSelection = true;
+            _tool = MapTool.Brush;
+            if (ToolBrush != null) ToolBrush.IsChecked = true;
+            if (Map != null) Map.Cursor = Cursors.Cross;
+            UpdateTerrainBrushButton();
+        }
+
+        private void UpdateTerrainBrushButton()
+        {
+            if (TerrainBrushButtonText == null) return;
+            bool on = _tool == MapTool.Brush && _brushFromSelection;
+            if (on)
+                TerrainBrushButtonText.Text = "地形刷：开（点击/拖动刷写）";
+            else if (_tool == MapTool.Brush)
+                TerrainBrushButtonText.Text = "地形刷：关（工具栏笔刷已开）";
+            else
+                TerrainBrushButtonText.Text = "地形刷：关";
+            TerrainBrushButtonText.Foreground = on ? Ui.Brush("Brush.PrimarySoftInk") : Ui.Brush("Brush.Text");
         }
 
         private void ZoomOut_Click(object sender, RoutedEventArgs e) { SetZoom(_zoom - 0.1); }
@@ -455,13 +670,73 @@ namespace TgsEdit.App.Views
 
         private void SetZoom(double zoom)
         {
-            if (zoom < 0.35) zoom = 0.35;
+            if (zoom < 0.10) zoom = 0.10;
             if (zoom > 1.2) zoom = 1.2;
+            double old = _zoom;
             _zoom = zoom;
             MapScale.ScaleX = _zoom;
             MapScale.ScaleY = _zoom;
             ZoomLabel.Content = (int)Math.Round(_zoom * 100) + "%";
             ZoomLabel.IsChecked = true;
+
+            // 保持视口中心大致不跳：滚轮缩放时以当前可见区域中心为锚点。
+            if (MapScroll != null && Math.Abs(old - zoom) > 0.0001)
+            {
+                MapScroll.UpdateLayout();
+                double ratio = zoom / old;
+                MapScroll.ScrollToHorizontalOffset(
+                    (MapScroll.HorizontalOffset + MapScroll.ViewportWidth / 2) * ratio - MapScroll.ViewportWidth / 2);
+                MapScroll.ScrollToVerticalOffset(
+                    (MapScroll.VerticalOffset + MapScroll.ViewportHeight / 2) * ratio - MapScroll.ViewportHeight / 2);
+            }
+        }
+
+        private void Map_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
+        {
+            if (_mis == null) return;
+            SetZoom(_zoom + (e.Delta > 0 ? 0.1 : -0.1));
+            e.Handled = true;
+        }
+
+        private void MapHost_MouseMove(object sender, MouseEventArgs e)
+        {
+            if (_mis == null || MapHost == null) return;
+            _mapMouse = e.GetPosition(MapHost);
+            _mapMouseInside = true;
+            if (EdgeDirection().X == 0 && EdgeDirection().Y == 0)
+            {
+                _edgePanTimer.Stop();
+                return;
+            }
+            if (!_edgePanTimer.IsEnabled) _edgePanTimer.Start();
+        }
+
+        private void MapHost_MouseLeave(object sender, MouseEventArgs e)
+        {
+            _mapMouseInside = false;
+            _edgePanTimer.Stop();
+        }
+
+        private Point EdgeDirection()
+        {
+            if (!_mapMouseInside || MapHost == null) return new Point(0, 0);
+            const double edge = 28;
+            double x = 0, y = 0;
+            if (_mapMouse.X < edge) x = -1;
+            else if (_mapMouse.X > MapHost.ActualWidth - edge) x = 1;
+            if (_mapMouse.Y < edge) y = -1;
+            else if (_mapMouse.Y > MapHost.ActualHeight - edge) y = 1;
+            return new Point(x, y);
+        }
+
+        private void EdgePanTimer_Tick(object sender, EventArgs e)
+        {
+            if (!_mapMouseInside || MapScroll == null) { _edgePanTimer.Stop(); return; }
+            Point direction = EdgeDirection();
+            if (direction.X == 0 && direction.Y == 0) { _edgePanTimer.Stop(); return; }
+            const double step = 18;
+            MapScroll.ScrollToHorizontalOffset(MapScroll.HorizontalOffset + direction.X * step);
+            MapScroll.ScrollToVerticalOffset(MapScroll.VerticalOffset + direction.Y * step);
         }
 
         private void Overlay_Changed(object sender, RoutedEventArgs e)
@@ -546,7 +821,8 @@ namespace TgsEdit.App.Views
             CoverSelectText.Text = b3 + "  " + TerrainCatalog.CoverName(b3);
             CoverSwatch.Background = CoverBrush(b3);
             CoverFrameBox.Text = b4.ToString(CultureInfo.InvariantCulture);
-            CoverFrameBox.IsEnabled = b3 >= 5;
+            // +4 仅在 b3≥5 时参与渲染，但允许用户先填值（例如先设方向再选地物），因此不禁用输入。
+            CoverFrameBox.IsEnabled = true;
 
             int index = TerrainCatalog.TerrainIndex(b1, b2, b3);
             TerrainIndexText.Text = index + " · " + TerrainCatalog.IndexName(index);
@@ -745,13 +1021,15 @@ namespace TgsEdit.App.Views
 
         private void ApplyBase(int value)
         {
-            if (_mis == null) return;
+            if (_mis == null || _selX < 0) return;
+            byte[] before = ReadCell5(_selX, _selY);
             bool changed = false;
             changed |= _mis.SetCellByte(_selX, _selY, 1, (byte)value);
             if (value != 4)
             {
                 changed |= _mis.SetCellByte(_selX, _selY, 2, 0);
             }
+            if (changed) PushSingleEdit(_selX, _selY, before);
             AfterCellEdit(changed);
         }
 
@@ -776,8 +1054,10 @@ namespace TgsEdit.App.Views
 
         private void ApplyCover(int value)
         {
-            if (_mis == null) return;
+            if (_mis == null || _selX < 0) return;
+            byte[] before = ReadCell5(_selX, _selY);
             bool changed = _mis.SetCellByte(_selX, _selY, 3, (byte)value);
+            if (changed) PushSingleEdit(_selX, _selY, before);
             AfterCellEdit(changed);
         }
 
@@ -794,29 +1074,57 @@ namespace TgsEdit.App.Views
             if (e.Key == Key.Enter) { ApplyCoverFrame(); Keyboard.ClearFocus(); }
         }
 
+        private void FrameBox_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
+        {
+            if (_mis == null || _selX < 0) return;
+            int value;
+            if (!int.TryParse(FrameBox.Text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out value)) value = 0;
+            int step = (Keyboard.Modifiers & ModifierKeys.Shift) == ModifierKeys.Shift ? 5 : 1;
+            value = Math.Max(0, Math.Min(63, value + (e.Delta > 0 ? step : -step)));
+            FrameBox.Text = value.ToString(CultureInfo.InvariantCulture);
+            ApplyFrame();
+            e.Handled = true;
+        }
+
+        private void CoverFrameBox_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
+        {
+            if (_mis == null || _selX < 0) return;
+            int value;
+            if (!int.TryParse(CoverFrameBox.Text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out value)) value = 0;
+            int step = (Keyboard.Modifiers & ModifierKeys.Shift) == ModifierKeys.Shift ? 5 : 1;
+            value = Math.Max(0, Math.Min(15, value + (e.Delta > 0 ? step : -step)));
+            CoverFrameBox.Text = value.ToString(CultureInfo.InvariantCulture);
+            ApplyCoverFrame();
+            e.Handled = true;
+        }
+
         private void ApplyFrame()
         {
-            if (_mis == null) return;
+            if (_mis == null || _selX < 0) return;
             int v;
             if (!int.TryParse(FrameBox.Text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out v) || v < 0 || v > 63)
             {
                 UpdateInspector();
                 return;
             }
+            byte[] before = ReadCell5(_selX, _selY);
             bool changed = _mis.SetCellByte(_selX, _selY, 2, (byte)v);
+            if (changed) PushSingleEdit(_selX, _selY, before);
             AfterCellEdit(changed);
         }
 
         private void ApplyCoverFrame()
         {
-            if (_mis == null) return;
+            if (_mis == null || _selX < 0) return;
             int v;
             if (!int.TryParse(CoverFrameBox.Text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out v) || v < 0 || v > 15)
             {
                 UpdateInspector();
                 return;
             }
+            byte[] before = ReadCell5(_selX, _selY);
             bool changed = _mis.SetCellByte(_selX, _selY, 4, (byte)v);
+            if (changed) PushSingleEdit(_selX, _selY, before);
             AfterCellEdit(changed);
         }
 
@@ -842,6 +1150,7 @@ namespace TgsEdit.App.Views
                 "恢复", MessageBoxButton.YesNo, MessageBoxImage.Question);
             if (r != MessageBoxResult.Yes) return;
             _mis.RevertAll();
+            ResetHistory();
             SelectCell(_selX, _selY);
             RefreshAll();
         }
@@ -862,6 +1171,7 @@ namespace TgsEdit.App.Views
                 MessageBox.Show(Window.GetWindow(this), "重载失败：" + error, "重载", MessageBoxButton.OK, MessageBoxImage.Error);
                 return;
             }
+            ResetHistory();
             SelectCell(_selX, _selY);
             RefreshAll();
         }
@@ -904,6 +1214,7 @@ namespace TgsEdit.App.Views
 
             string reloadError;
             _mis.Reload(out reloadError);
+            ResetHistory();
             RefreshAll();
             MessageBox.Show(Window.GetWindow(this),
                 "写入成功。\n\n备份：" + (outcome.BackupPath ?? "(未生成)") + "\n已重读校验并重新载入。",
@@ -1015,8 +1326,16 @@ namespace TgsEdit.App.Views
             return TerrainBrush(PickBrushClass(0, b3));
         }
 
-        private static Brush TeamBrush(int team)
+        private Brush TeamBrush(int team)
         {
+            if (_mis != null)
+            {
+                int player = (int)_mis.PlayerTeam;
+                if (player >= 0 && player <= 6 && team == player) return Ui.Brush("Brush.Team1");
+                if (player >= 0 && player <= 6 && team >= 0 && team <= 6 &&
+                    _mis.GetRelation(team, player) == 0)
+                    return Ui.Brush("Brush.Team0");
+            }
             if (team >= 0 && team <= 6) return Ui.Brush("Brush.Team" + team);
             return Ui.Brush("Brush.TeamNeutral");
         }

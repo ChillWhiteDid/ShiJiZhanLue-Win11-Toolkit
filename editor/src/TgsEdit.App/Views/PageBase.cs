@@ -52,7 +52,7 @@ namespace TgsEdit.App.Views
 
         public virtual string StatusRight
         {
-            get { return Shell != null ? Shell.VersionText : "v2.1"; }
+            get { return Shell != null ? Shell.VersionText : "v2.2"; }
         }
 
         public virtual void OnActivated()
