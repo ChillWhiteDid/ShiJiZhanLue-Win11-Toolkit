@@ -26,7 +26,7 @@ namespace TgsEdit.App.Views
             "一", "二", "三", "四", "五", "六", "七", "八", "九", "十"
         };
 
-        private static readonly string[] DomainNames = { "步兵", "车辆", "飞机", "舰船", "运输" };
+        private static readonly string[] DomainNames = { "步兵", "车辆", "飞机", "舰船", "潜艇" };
         private static readonly string[] DomainIcons = { "units", "grid", "plane", "anchor", "units" };
         private static readonly string[] TerrainNames =
         {
@@ -46,10 +46,10 @@ namespace TgsEdit.App.Views
         private static readonly FieldSpec[] StatFields =
         {
             new FieldSpec { Label = "兵力上限", Offset = 0x20, BrushKey = "Brush.Primary", BarMax = 300 },
-            new FieldSpec { Label = "机动", Offset = 0x58, BrushKey = "Brush.StatBar", BarMax = 30 },
-            new FieldSpec { Label = "燃油", Offset = 0x5C, BrushKey = "Brush.StatBarWarn", BarMax = 30 },
-            new FieldSpec { Label = "弹药", Offset = 0x60, BrushKey = "Brush.StatBarOk", BarMax = 30 },
-            new FieldSpec { Label = "射程", Offset = 0x64, BrushKey = "Brush.StatBar", BarMax = 20 }
+            new FieldSpec { Label = "机动力", Offset = 0x58, BrushKey = "Brush.StatBar", BarMax = 30 },
+            new FieldSpec { Label = "载油量", Offset = 0x5C, BrushKey = "Brush.StatBarWarn", BarMax = 30 },
+            new FieldSpec { Label = "载弹量", Offset = 0x60, BrushKey = "Brush.StatBarOk", BarMax = 30 },
+            new FieldSpec { Label = "总射程", Offset = 0x64, BrushKey = "Brush.StatBar", BarMax = 20 }
         };
 
         private RenFile _ren;
@@ -360,6 +360,25 @@ namespace TgsEdit.App.Views
         {
             VariantSlots.Children.Clear();
             if (_ren == null || _unit == null) return;
+
+            // 列 5–7 是游戏不读取的备用列；标准数据里全空，此时不显示“编辑 5–7 列”入口，
+            // 只有改过的 .ren 在这些列里确实有数据时才暴露入口。
+            bool hasHidden = false;
+            for (int v = 5; v < 8 && !hasHidden; v++)
+            {
+                for (int lv = 1; lv <= 10 && !hasHidden; lv++)
+                {
+                    if (_ren.IsSlotFilled(_unit.Index, lv, v)) hasHidden = true;
+                }
+            }
+            if (!hasHidden && _variant >= 5)
+            {
+                _variant = 0;
+                LevelState.LastRenVariant = 0;
+            }
+            if (AdvancedVariantsButton != null)
+                AdvancedVariantsButton.Visibility = hasHidden ? Visibility.Visible : Visibility.Collapsed;
+
             const int visibleVariants = 5; // 游戏只读前 5 列（图 3 的 5 个槽）
             for (int v = 0; v < visibleVariants; v++)
             {
@@ -664,9 +683,9 @@ namespace TgsEdit.App.Views
             DamageGrid.Children.Clear();
             DamageGrid.Children.Add(CellText("目标域 →", true));
             for (int d = 0; d < 5; d++) DamageGrid.Children.Add(CellText(DomainNames[d], true));
-            DamageGrid.Children.Add(CellText("攻击", true));
+            DamageGrid.Children.Add(CellText("装", true));
             for (int d = 0; d < 5; d++) DamageGrid.Children.Add(FieldBox(enabled, 0x80 + d * 4));
-            DamageGrid.Children.Add(CellText("防御", true));
+            DamageGrid.Children.Add(CellText("防", true));
             for (int d = 0; d < 5; d++) DamageGrid.Children.Add(FieldBox(enabled, 0x94 + d * 4));
         }
 
@@ -787,9 +806,12 @@ namespace TgsEdit.App.Views
         {
             FlagsPanel.Children.Clear();
             FlagsPanel.Children.Add(KvRow("子类型", SubtypeChip(_ren.GetSlotField(_unit.Index, _level, _variant, 0x2C)), "+0x2C"));
-            FlagsPanel.Children.Add(KvRow("范围值 1", FieldBox(enabled, 0x6C), "+0x6C"));
-            FlagsPanel.Children.Add(KvRow("范围值 2", FieldBox(enabled, 0x70), "+0x70"));
-            FlagsPanel.Children.Add(KvRow("范围值 3", FieldBox(enabled, 0x74), "+0x74"));
+            FlagsPanel.Children.Add(KvRow("隐蔽力", FieldBox(enabled, 0x68), "+0x68"));
+            FlagsPanel.Children.Add(KvRow("侦察力", FieldBox(enabled, 0x6C), "+0x6C"));
+            FlagsPanel.Children.Add(KvRow("探空力", FieldBox(enabled, 0x70), "+0x70"));
+            FlagsPanel.Children.Add(KvRow("反潜力", FieldBox(enabled, 0x74), "+0x74"));
+            FlagsPanel.Children.Add(KvRow("生存力", FieldBox(enabled, 0x78), "+0x78"));
+            FlagsPanel.Children.Add(KvRow("杀伤力", FieldBox(enabled, 0x7C), "+0x7C"));
         }
 
         private static FrameworkElement SubtypeChip(int value)

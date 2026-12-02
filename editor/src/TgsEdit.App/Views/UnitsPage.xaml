@@ -178,7 +178,7 @@
                       HorizontalAlignment="Left" />
           <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
             <Button x:Name="AdvancedVariantsButton" Style="{StaticResource LinkAction}" Padding="0"
-                    Height="22" Click="AdvancedVariants_Click" ToolTip="游戏只读前 5 列；列 5–7 可用此菜单编辑">
+                    Height="22" Click="AdvancedVariants_Click" ToolTip="备用列 5–7：游戏不读取；仅当这些列有数据时可点击切换"> 
               <TextBlock x:Name="AdvancedVariantsText" Text="编辑 5–7 列…" FontSize="11" Foreground="{StaticResource Brush.Text3}" />
             </Button>
             <TextBlock FontSize="11" VerticalAlignment="Center" Margin="10,0,0,0"
@@ -245,10 +245,10 @@
                     <ColumnDefinition Width="Auto" />
                   </Grid.ColumnDefinitions>
                   <StackPanel Grid.Column="0" Orientation="Horizontal">
-                    <TextBlock Text="攻防" Style="{StaticResource Text.PanelTitle}" />
-                    <TextBlock Text="+0x80 攻击 / +0x94 防御" Style="{StaticResource Text.PanelMeta}" Margin="8,0,0,0" />
+                    <TextBlock Text="装 / 防（按目标域）" Style="{StaticResource Text.PanelTitle}" />
+                    <TextBlock Text="+0x80 装（攻击） / +0x94 防（防御）" Style="{StaticResource Text.PanelMeta}" Margin="8,0,0,0" />
                   </StackPanel>
-                  <TextBlock Grid.Column="2" Text="按目标域索引，空 = 打不到" Style="{StaticResource Text.Hint}" />
+                  <TextBlock Grid.Column="2" Text="空 = 打不到" Style="{StaticResource Text.Hint}" />
                 </Grid>
               </Border>
               <StackPanel Grid.Row="1" Margin="12">
@@ -393,8 +393,8 @@
             <StackPanel>
               <Border Style="{StaticResource CardHead}">
                 <DockPanel>
-                  <TextBlock Text="子类型与范围值" Style="{StaticResource Text.CardHead}" />
-                  <TextBlock Text="+0x2C · +0x6C / +0x70 / +0x74" Style="{StaticResource Text.Faint}"
+                  <TextBlock Text="隐蔽 / 侦察 / 生存 / 杀伤" Style="{StaticResource Text.CardHead}" />
+                  <TextBlock Text="+0x2C · +0x68/+0x6C/+0x70/+0x74/+0x78/+0x7C" Style="{StaticResource Text.Faint}"
                              FontSize="12" HorizontalAlignment="Right" VerticalAlignment="Center" />
                 </DockPanel>
               </Border>
