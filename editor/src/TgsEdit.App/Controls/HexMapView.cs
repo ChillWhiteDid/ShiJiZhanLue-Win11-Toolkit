@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Windows;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using TgsEdit.App.Services;
 using TgsEdit.Core;
 
 namespace TgsEdit.App.Controls
@@ -45,6 +47,26 @@ namespace TgsEdit.App.Controls
             "ShowCities", typeof(bool), typeof(HexMapView),
             new FrameworkPropertyMetadata(true, FrameworkPropertyMetadataOptions.AffectsRender));
 
+        public static readonly DependencyProperty GameModeProperty = DependencyProperty.Register(
+            "GameMode", typeof(bool), typeof(HexMapView),
+            new FrameworkPropertyMetadata(false, FrameworkPropertyMetadataOptions.AffectsMeasure | FrameworkPropertyMetadataOptions.AffectsRender));
+
+        public static readonly DependencyProperty GameAssetsProperty = DependencyProperty.Register(
+            "GameAssets", typeof(GameMapAssets), typeof(HexMapView),
+            new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender));
+
+        public bool GameMode
+        {
+            get { return (bool)GetValue(GameModeProperty); }
+            set { SetValue(GameModeProperty, value); }
+        }
+
+        public GameMapAssets GameAssets
+        {
+            get { return (GameMapAssets)GetValue(GameAssetsProperty); }
+            set { SetValue(GameAssetsProperty, value); }
+        }
+
         public MisFile Mis
         {
             get { return (MisFile)GetValue(MisProperty); }
@@ -78,6 +100,9 @@ namespace TgsEdit.App.Controls
         public event EventHandler<CellEventArgs> CellClicked;
         public event EventHandler<CellEventArgs> CellHovered;
 
+        /// <summary>游戏贴图视图最近一次渲染异常（供 app-smoke 诊断；正常为空）。</summary>
+        public static string LastRenderError { get; private set; }
+
         private Geometry _hex;
         private DrawingBrush _stripes;
         private readonly Dictionary<int, Brush> _terrainBrushes = new Dictionary<int, Brush>();
@@ -99,7 +124,19 @@ namespace TgsEdit.App.Controls
         {
             MisFile m = Mis;
             if (m == null) return new Size(0, 0);
+            if (GameMode)
+                return new Size(m.W * 62 + 31, (m.H - 1) * 53 + 70 + 2 * TopPad);
             return new Size(m.W * CellW + CellW, (m.H - 1) * RowStep + CellH + 2 * TopPad);
+        }
+
+        public double GameCellLeft(int x, int y)
+        {
+            return x * 62 + (((y & 1) != 0) ? 31 : 0);
+        }
+
+        public double GameCellTop(int y)
+        {
+            return TopPad + y * 53;
         }
 
         public static double CellLeft(int x, int y)
@@ -119,8 +156,34 @@ namespace TgsEdit.App.Controls
             MisFile m = Mis;
             if (m == null) return false;
 
-            int yEst = (int)Math.Floor((p.Y - TopPad - CellH / 2.0) / RowStep);
-            for (int y = yEst - 1; y <= yEst + 1; y++)
+            if (GameMode)
+            {
+                double gx = p.X;
+                double gy = p.Y - TopPad;
+                int yEst = (int)Math.Floor(gy / 53.0);
+                for (int y = yEst - 1; y <= yEst + 1; y++)
+                {
+                    if (y < 0 || y >= m.H) continue;
+                    double ox = ((y & 1) != 0) ? 31 : 0;
+                    int xEst = (int)Math.Floor((gx - ox) / 62.0);
+                    for (int x = xEst - 1; x <= xEst + 1; x++)
+                    {
+                        if (x < 0 || x >= m.W) continue;
+                        double ccx = GameCellLeft(x, y) + 31;
+                        double ccy = GameCellTop(y) + 26.5;
+                        if (Math.Abs(p.X - ccx) <= 31 && Math.Abs(p.Y - ccy) <= 26.5)
+                        {
+                            cx = x;
+                            cy = y;
+                            return true;
+                        }
+                    }
+                }
+                return false;
+            }
+
+            int yEst2 = (int)Math.Floor((p.Y - TopPad - CellH / 2.0) / RowStep);
+            for (int y = yEst2 - 1; y <= yEst2 + 1; y++)
             {
                 if (y < 0 || y >= m.H) continue;
                 double ox = ((y & 1) != 0) ? CellW / 2 : 0;
@@ -218,6 +281,19 @@ namespace TgsEdit.App.Controls
             if (m == null) return;
             EnsureResources();
 
+            if (GameMode)
+            {
+                try
+                {
+                    RenderGame(dc, m);
+                }
+                catch (Exception ex)
+                {
+                    LastRenderError = ex.GetType().Name + "：" + ex.Message;
+                }
+                return;
+            }
+
             var rect = new Rect(0, 0, ActualWidth, ActualHeight);
             dc.PushClip(new RectangleGeometry(rect, 6, 6));
 
@@ -255,8 +331,10 @@ namespace TgsEdit.App.Controls
                     double cy = CellTop(y) + CellH / 2;
                     var own = (int)m.GetCityOwner(i);
                     Brush fill = TeamBrush(own);
-                    var body = new Rect(cx - 7.5, cy - 6, 15, 12);
-                    dc.DrawRoundedRectangle(fill, new Pen(_cityInk, 1.5), body, 2, 2);
+                    // 城市：较大的方牌 + 白边 + 白点；单位用圆形，避免两种标记混淆（图例也用同一画法）
+                    var body = new Rect(cx - 8, cy - 7, 16, 14);
+                    dc.DrawRoundedRectangle(fill, new Pen(_cityInk, 1.2), body, 2, 2);
+                    dc.DrawEllipse(Brushes.White, null, new Point(cx, cy), 2.2, 2.2);
                 }
             }
 
@@ -275,11 +353,10 @@ namespace TgsEdit.App.Controls
                     bool lead = leadSeen.Add(team);
                     double size = lead ? 15 : 12;
                     Brush fill = TeamBrush(team);
-                    var body = new Rect(cx - size / 2, cy - size / 2, size, size);
                     Pen outline = lead
                         ? new Pen(_cursorStroke, 1.5)
                         : new Pen(_cityInk, 1.5);
-                    dc.DrawRoundedRectangle(fill, outline, body, 3, 3);
+                    dc.DrawEllipse(fill, outline, new Point(cx, cy), size / 2.0, size / 2.0);
                 }
             }
 
@@ -293,6 +370,96 @@ namespace TgsEdit.App.Controls
             }
 
             dc.Pop();
+        }
+
+        /// <summary>
+        /// 游戏贴图视图：按 REA 定案的投影 x*62 + 31*(y&amp;1)、y*53 绘制 data1.mfm 的真实地形/地物贴图，
+        /// 再画城市与单位立绘。单位动作/朝向帧未完全解，立绘取资源包第 0 帧（见 GameMapAssets 注释）。
+        /// </summary>
+        private void RenderGame(DrawingContext dc, MisFile m)
+        {
+            dc.PushClip(new RectangleGeometry(new Rect(0, 0, ActualWidth, ActualHeight)));
+            dc.DrawRectangle(Ui.Brush("Brush.MapStage"), null, new Rect(0, 0, ActualWidth, ActualHeight));
+            GameMapAssets assets = GameAssets;
+            if (assets == null)
+            {
+                dc.Pop();
+                return;
+            }
+
+            for (int y = 0; y < m.H; y++)
+            {
+                for (int x = 0; x < m.W; x++)
+                {
+                    double cx = GameCellLeft(x, y) + 31;
+                    double cy = GameCellTop(y) + 26.5;
+                    BitmapSource baseBmp = assets.BaseTile(m.GetCellByte(x, y, 0), m.GetCellByte(x, y, 1), m.GetCellByte(x, y, 2));
+                    if (baseBmp != null) DrawCentered(dc, baseBmp, cx, cy);
+                    BitmapSource cover = assets.CoverTile(m.GetCellByte(x, y, 3), m.GetCellByte(x, y, 4));
+                    if (cover != null) DrawCentered(dc, cover, cx, cy);
+                }
+            }
+
+            if (ShowCities)
+            {
+                for (int i = 0; i < m.CityCount; i++)
+                {
+                    int x = (int)m.GetCityX(i);
+                    int y = (int)m.GetCityY(i);
+                    if (x < 0 || y < 0 || x >= m.W || y >= m.H) continue;
+                    double cx = GameCellLeft(x, y) + 31;
+                    double cy = GameCellTop(y) + 26.5;
+                    Brush fill = TeamBrush((int)m.GetCityOwner(i));
+                    dc.DrawRoundedRectangle(fill, new Pen(_cityInk, 1.4), new Rect(cx - 11, cy - 9, 22, 18), 3, 3);
+                    dc.DrawEllipse(Brushes.White, null, new Point(cx, cy), 3, 3);
+                }
+            }
+
+            if (ShowUnits)
+            {
+                for (int i = 0; i < m.UnitCount; i++)
+                {
+                    int x = (int)m.GetUnitX(i);
+                    int y = (int)m.GetUnitY(i);
+                    if (x < 0 || y < 0 || x >= m.W || y >= m.H) continue;
+                    double cx = GameCellLeft(x, y) + 31;
+                    double cy = GameCellTop(y) + 26.5;
+                    BitmapSource sprite = assets.UnitSprite((int)m.GetUnitGroup(i), (int)m.GetUnitType(i),
+                        (int)m.GetUnitLevel(i), (int)m.GetUnitVariant(i));
+                    Brush team = TeamBrush(m.GetUnitTeam(i));
+                    dc.DrawEllipse(new SolidColorBrush(Color.FromArgb(90,
+                        ((SolidColorBrush)team).Color.R, ((SolidColorBrush)team).Color.G, ((SolidColorBrush)team).Color.B)),
+                        new Pen(_cityInk, 1.2), new Point(cx, cy + 13), 7, 3.2);
+                    if (sprite != null) DrawCentered(dc, sprite, cx, cy - 4);
+                }
+            }
+
+            int sx = SelectedX, sy = SelectedY;
+            if (sx >= 0 && sy >= 0 && sx < m.W && sy < m.H)
+            {
+                double cx = GameCellLeft(sx, sy) + 31;
+                double cy = GameCellTop(sy) + 26.5;
+                var geo = new StreamGeometry();
+                using (StreamGeometryContext g = geo.Open())
+                {
+                    g.BeginFigure(new Point(cx, cy - 26.5), true, true);
+                    g.LineTo(new Point(cx + 31, cy - 13.25), true, false);
+                    g.LineTo(new Point(cx + 31, cy + 13.25), true, false);
+                    g.LineTo(new Point(cx, cy + 26.5), true, false);
+                    g.LineTo(new Point(cx - 31, cy + 13.25), true, false);
+                    g.LineTo(new Point(cx - 31, cy - 13.25), true, false);
+                }
+                geo.Freeze();
+                dc.DrawGeometry(_cursorFill, new Pen(_cursorStroke, 2), geo);
+            }
+            dc.Pop();
+        }
+
+        private static void DrawCentered(DrawingContext dc, BitmapSource bmp, double cx, double cy)
+        {
+            double w = bmp.PixelWidth;
+            double h = bmp.PixelHeight;
+            dc.DrawImage(bmp, new Rect(cx - w / 2.0, cy - h / 2.0, w, h));
         }
 
         /// <summary>简化的地形纹理（设计稿用 CSS 渐变做质感，这里只画关键几类，避免 1681 格上重活）。</summary>

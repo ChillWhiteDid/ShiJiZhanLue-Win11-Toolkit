@@ -28,7 +28,7 @@ namespace TgsEdit.App.Views
         }
 
         public override string TitleBarFile { get { return "偏好设置"; } }
-        public override string StatusLeft { get { return AppSettings.SettingsFile; } }
+        public override string StatusLeft { get { return AppSettings.CurrentFile ?? AppSettings.SettingsFile; } }
         public override string StatusMid { get { return "只影响编辑器 · 不写游戏目录"; } }
         public override string StatusExtra { get { return "保存到 settings.json"; } }
         public override string StatusDotText { get { return "已保存"; } }

@@ -90,6 +90,12 @@ namespace TgsEdit.App
                 CheckStatusBar(window, sb, errors);
                 CheckTheme(sb, errors);
 
+                string pickerError;
+                if (!Services.FolderPicker.SelfTest(out pickerError))
+                    errors.Add("现代文件夹选择器自检失败：" + pickerError);
+                else
+                    sb.AppendLine("folder picker OK : IFileOpenDialog");
+
                 Directory.CreateDirectory(outDir);
 
                 foreach (string[] page in Pages)
@@ -132,6 +138,36 @@ namespace TgsEdit.App
                     {
                         errors.Add("页面 " + key + " 失败：" + Describe(ex));
                     }
+                }
+
+                // 游戏贴图视图：在地形页点一次「游戏渲染」，确认真实贴图路径可用并留档截图。
+                try
+                {
+                    window.ViewModel.NavigateTo("level-terrain");
+                    Pump();
+                    window.UpdateLayout();
+                    var gameButton = FindByName(window, "GamePreviewButton") as System.Windows.Controls.Button;
+                    if (gameButton != null)
+                    {
+                        gameButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                        Pump();
+                        window.UpdateLayout();
+                        var grtb = new RenderTargetBitmap((int)window.ActualWidth, (int)window.ActualHeight,
+                            96, 96, PixelFormats.Pbgra32);
+                        grtb.Render(window);
+                        var genc = new PngBitmapEncoder();
+                        genc.Frames.Add(BitmapFrame.Create(grtb));
+                        string gp = Path.Combine(outDir, "smoke-level-terrain-game.png");
+                        using (var fs = new FileStream(gp, FileMode.Create, FileAccess.Write)) genc.Save(fs);
+                        sb.AppendLine("page OK : level-terrain-game  游戏渲染视图  → " + Path.GetFileName(gp));
+                        var mapView = FindByName(window, "Map") as Controls.HexMapView;
+                        if (mapView != null && !string.IsNullOrEmpty(Controls.HexMapView.LastRenderError))
+                            errors.Add("游戏渲染视图异常：" + Controls.HexMapView.LastRenderError);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    errors.Add("游戏渲染视图失败：" + Describe(ex));
                 }
 
                 // 写入确认对话框（设计稿 write-dialog.html）：用样例数据渲染一次，确认资源/布局可用。
@@ -196,6 +232,20 @@ namespace TgsEdit.App
             catch (Exception) { }
 
             return errors.Count == 0 ? 0 : 1;
+        }
+
+        private static FrameworkElement FindByName(DependencyObject root, string name)
+        {
+            int count = VisualTreeHelper.GetChildrenCount(root);
+            for (int i = 0; i < count; i++)
+            {
+                DependencyObject child = VisualTreeHelper.GetChild(root, i);
+                FrameworkElement fe = child as FrameworkElement;
+                if (fe != null && fe.Name == name) return fe;
+                FrameworkElement nested = FindByName(child, name);
+                if (nested != null) return nested;
+            }
+            return null;
         }
 
         private static void CheckStatusBar(ShellWindow window, StringBuilder sb, List<string> errors)

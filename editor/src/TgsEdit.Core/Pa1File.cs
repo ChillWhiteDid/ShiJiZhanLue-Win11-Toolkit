@@ -104,7 +104,9 @@ namespace TgsEdit.Core
                             g = ((c >> 5) & 0x1F) * 255 / 31;
                             b = (c & 0x1F) * 255 / 31;
                         }
-                        argb[y * stride + x] = unchecked((int)0xFF000000) | (r << 16) | (g << 8) | b;
+                        // REA FUN_00422094：解码时目标行指针从 (h-1)*stride 开始、每行减 stride，
+// 即文件里的行 0 画到底部。这里统一做垂直翻转，否则 _PIC 单位立绘/地形会上下颠倒。
+                        argb[(Height - 1 - y) * stride + x] = unchecked((int)0xFF000000) | (r << 16) | (g << 8) | b;
                     }
                     if (count == 0 && skip == 0) break;
                 }
@@ -145,7 +147,7 @@ namespace TgsEdit.Core
                     for (int i = 0; i < count && x < Width; i++, x++)
                     {
                         if (pos >= Data.Length) break;
-                        argb[y * stride + x] = colors[Data[pos]];
+                        argb[(Height - 1 - y) * stride + x] = colors[Data[pos]];
                         pos++;
                     }
                     if (count == 0 && skip == 0) break;

@@ -21,6 +21,11 @@ namespace TgsEdit.App.Views
     /// </summary>
     public partial class UnitsPage : PageBase, Infrastructure.IConfirmLeave
     {
+        private static readonly string[] ChineseLevelNumerals =
+        {
+            "一", "二", "三", "四", "五", "六", "七", "八", "九", "十"
+        };
+
         private static readonly string[] DomainNames = { "步兵", "车辆", "飞机", "舰船", "运输" };
         private static readonly string[] DomainIcons = { "units", "grid", "plane", "anchor", "units" };
         private static readonly string[] TerrainNames =
@@ -56,10 +61,10 @@ namespace TgsEdit.App.Views
         private MfmFile _mfm;
         private bool _mfmTried;
         private readonly Dictionary<string, Pa1File> _pa1Cache = new Dictionary<string, Pa1File>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, BitmapSource> _variantThumbs = new Dictionary<string, BitmapSource>(StringComparer.OrdinalIgnoreCase);
         private Pa1File _currentPa1;
         private string _currentPa1Path = string.Empty;
         private int _frame;
-        private bool _bgMap = true;
 
         public bool ConfirmLeave(string action)
         {
@@ -310,9 +315,25 @@ namespace TgsEdit.App.Views
             LevelState.LastRenLevel = _level;
             LevelState.LastRenVariant = _variant;
             BuildLevelSeg();
-            BuildVariantSeg();
             BuildPickList();
             RefreshSlotUi();
+        }
+
+        private void PrevUnit_Click(object sender, RoutedEventArgs e)
+        {
+            ChangeUnit(-1);
+        }
+
+        private void NextUnit_Click(object sender, RoutedEventArgs e)
+        {
+            ChangeUnit(1);
+        }
+
+        private void ChangeUnit(int delta)
+        {
+            if (_ren == null || _unit == null || _ren.Units.Count == 0) return;
+            int index = (_unit.Index + delta + _ren.Units.Count) % _ren.Units.Count;
+            SelectUnit(_ren.Units[index], false);
         }
 
         private void BuildLevelSeg()
@@ -325,39 +346,137 @@ namespace TgsEdit.App.Views
                 {
                     GroupName = "RenLevel",
                     Style = Ui.Style("SegItem"),
-                    Content = lv.ToString(),
+                    Content = ChineseLevelNumerals[lv - 1],
                     IsChecked = lv == _level,
                     Tag = lv,
-                    ToolTip = lv + " 级"
+                    ToolTip = lv + " 级（游戏面板显示为中文数字）"
                 };
                 rb.Click += delegate { _level = level; LevelState.LastRenLevel = level; RefreshSlotUi(); };
                 LevelSeg.Children.Add(rb);
             }
         }
 
-        private void BuildVariantSeg()
+        private void BuildVariantSlots()
         {
-            VariantSeg.Children.Clear();
-            for (int v = 0; v < 8; v++)
+            VariantSlots.Children.Clear();
+            if (_ren == null || _unit == null) return;
+            const int visibleVariants = 5; // 游戏只读前 5 列（图 3 的 5 个槽）
+            for (int v = 0; v < visibleVariants; v++)
             {
                 int variant = v;
-                var rb = new RadioButton
+                bool filled = _ren.IsSlotFilled(_unit.Index, _level, v);
+                bool selected = v == _variant;
+                var slot = new Border
                 {
-                    GroupName = "RenVariant",
-                    Style = Ui.Style("SegItem"),
-                    Content = v.ToString(),
-                    IsChecked = v == _variant,
-                    Tag = v,
-                    ToolTip = "变体列 " + v + (v >= 5 ? "（游戏不读）" : string.Empty)
+                    Width = 56,
+                    Height = 44,
+                    Margin = new Thickness(0, 0, 6, 0),
+                    CornerRadius = new CornerRadius(4),
+                    Background = Ui.Brush("Brush.ShotBg"),
+                    BorderBrush = Ui.Brush(selected ? "Brush.Primary" : "Brush.LineSoft"),
+                    BorderThickness = new Thickness(selected ? 2 : 1),
+                    ClipToBounds = true,
+                    Cursor = Cursors.Hand,
+                    ToolTip = filled
+                        ? "变体列 " + v + "（" + _ren.GetSlotName(_unit.Index, _level, v) + "）"
+                        : "变体列 " + v + "：空槽（该等级未解锁）"
                 };
-                rb.Click += delegate { _variant = variant; LevelState.LastRenVariant = variant; RefreshSlotUi(); };
-                VariantSeg.Children.Add(rb);
+                if (filled)
+                {
+                    BitmapSource thumb = GetVariantThumb(v);
+                    if (thumb != null)
+                    {
+                        var image = new Image
+                        {
+                            Source = thumb,
+                            Stretch = Stretch.Uniform,
+                            Margin = new Thickness(3)
+                        };
+                        RenderOptions.SetBitmapScalingMode(image, BitmapScalingMode.NearestNeighbor);
+                        slot.Child = image;
+                    }
+                    else
+                    {
+                        slot.Child = new TextBlock
+                        {
+                            Text = "变体 " + v,
+                            FontSize = 10,
+                            Foreground = Ui.Brush("Brush.Text3"),
+                            HorizontalAlignment = HorizontalAlignment.Center,
+                            VerticalAlignment = VerticalAlignment.Center
+                        };
+                    }
+                }
+                else
+                {
+                    slot.Child = new TextBlock
+                    {
+                        Text = "空",
+                        FontSize = 11,
+                        Foreground = Ui.Brush("Brush.Text3"),
+                        HorizontalAlignment = HorizontalAlignment.Center,
+                        VerticalAlignment = VerticalAlignment.Center
+                    };
+                }
+                slot.MouseLeftButtonUp += delegate
+                {
+                    _variant = variant;
+                    LevelState.LastRenVariant = variant;
+                    RefreshSlotUi();
+                };
+                VariantSlots.Children.Add(slot);
             }
+
+            if (AdvancedVariantsText != null)
+            {
+                AdvancedVariantsText.Text = _variant >= 5
+                    ? "当前变体 " + _variant + "（游戏不读）"
+                    : "编辑 5–7 列…";
+            }
+        }
+
+        private void AdvancedVariants_Click(object sender, RoutedEventArgs e)
+        {
+            if (_ren == null || _unit == null) return;
+            _variant = _variant >= 7 ? 5 : (_variant < 5 ? 5 : _variant + 1);
+            LevelState.LastRenVariant = _variant;
+            RefreshSlotUi();
+        }
+
+        private BitmapSource GetVariantThumb(int variant)
+        {
+            string key = _unit.Index + "|" + _level + "|" + variant;
+            BitmapSource cached;
+            if (_variantThumbs.TryGetValue(key, out cached)) return cached;
+
+            string anim = _ren.GetSlotAnimPath(_unit.Index, _level, variant);
+            string pic = _ren.GetSlotPicPath(_unit.Index, _level, variant);
+            // 游戏面板/建造栏显示的是槽 +0x174 的 _PIC 立绘（100×70）；动画包是地图上的单位帧，
+            // 两者观感差别很大（动画帧 0 常是背面/很小的像素块），缩略图必须优先用 _PIC。
+            string assetName = FileNameOf(string.IsNullOrEmpty(pic) ? anim : pic, ".pa1");
+            EnsureMfm();
+            MfmEntry entry = FindEntry(assetName);
+            if (entry == null) return null;
+
+            Pa1File pa1;
+            if (!_pa1Cache.TryGetValue(entry.Path, out pa1))
+            {
+                string error;
+                pa1 = Pa1File.Load(_mfm.ReadEntry(entry), out error);
+                if (pa1 == null) return null;
+                _pa1Cache[entry.Path] = pa1;
+            }
+            Pa1Frame frame = pa1.DecodeFrame(0, 1);
+            if (frame == null) return null;
+            BitmapSource bmp = ImageAssetService.BitmapFromArgb(frame.Argb, frame.Width, frame.Height);
+            _variantThumbs[key] = bmp;
+            return bmp;
         }
 
         private void RefreshSlotUi()
         {
             if (_ren == null || _unit == null) return;
+            BuildVariantSlots();
             SlotOffsetRun.Text = "+0x" + _ren.SlotOffset(_unit.Index, _level, _variant).ToString("X");
             bool filled = _ren.IsSlotFilled(_unit.Index, _level, _variant);
             string slotName = _ren.GetSlotName(_unit.Index, _level, _variant);
@@ -717,19 +836,10 @@ namespace TgsEdit.App.Views
 
         // ================= 图像预览 =================
 
-        private void Bg_Click(object sender, RoutedEventArgs e)
-        {
-            RadioButton rb = sender as RadioButton;
-            if (rb == null) return;
-            _bgMap = (rb.Tag as string) == "map";
-            ShotHost.Background = Ui.Brush(_bgMap ? "Brush.ShotMap" : "Brush.ShotBg");
-            UpdateShotTag();
-        }
-
         private void UpdateShotTag()
         {
             int domain = _unit != null ? DomainOf(_unit) : -1;
-            ShotTag.Text = (domain >= 0 ? DomainNames[domain] : "单位") + (_bgMap ? " · 地图 1:1" : " · 面板 1:1");
+            ShotTag.Text = (domain >= 0 ? DomainNames[domain] : "单位") + " · 面板 1:1";
         }
 
         private void LoadPreview(bool filled)
@@ -753,11 +863,12 @@ namespace TgsEdit.App.Views
             UpdateShotTag();
 
             EnsureMfm();
-            string assetName = FileNameOf(string.IsNullOrEmpty(animPath) ? picPath : animPath, ".pa1");
+            // 面板立绘（槽 +0x174 的 _PIC）与游戏单位面板同源；动画包（+0x278）才是地图上的单位帧。
+            string assetName = FileNameOf(string.IsNullOrEmpty(picPath) ? animPath : picPath, ".pa1");
             MfmEntry entry = FindEntry(assetName);
-            if (entry == null && !string.IsNullOrEmpty(picPath))
+            if (entry == null && !string.IsNullOrEmpty(animPath))
             {
-                assetName = FileNameOf(picPath, ".pa1");
+                assetName = FileNameOf(animPath, ".pa1");
                 entry = FindEntry(assetName);
             }
             if (entry == null)
@@ -876,8 +987,10 @@ namespace TgsEdit.App.Views
             EmptyShot.Visibility = opaque == 0 ? Visibility.Visible : Visibility.Collapsed;
             if (opaque == 0) EmptyShot.Text = "该帧为空";
 
-            FrameRun.Text = (frame + 1) + " / " + _currentPa1.FrameCount;
-            AssetText.Text = _currentPa1Path + " · 帧 " + (frame + 1);
+            FrameRun.Text = _currentPa1.FrameCount <= 1
+                ? "单帧（面板立绘）"
+                : (frame + 1) + " / " + _currentPa1.FrameCount;
+            AssetText.Text = _currentPa1Path + (_currentPa1.FrameCount <= 1 ? " · 面板 _PIC" : " · 帧 " + (frame + 1));
         }
 
         private static int CountOpaque(Pa1Frame frame)
@@ -885,18 +998,6 @@ namespace TgsEdit.App.Views
             int n = 0;
             foreach (int c in frame.Argb) if ((c & unchecked((int)0xFF000000)) != 0) n++;
             return n;
-        }
-
-        private void PrevFrame_Click(object sender, RoutedEventArgs e)
-        {
-            if (_currentPa1 == null) return;
-            ShowFrame((_frame - 1 + _currentPa1.FrameCount) % _currentPa1.FrameCount);
-        }
-
-        private void NextFrame_Click(object sender, RoutedEventArgs e)
-        {
-            if (_currentPa1 == null) return;
-            ShowFrame((_frame + 1) % _currentPa1.FrameCount);
         }
 
         // ================= 写盘 / 恢复 =================

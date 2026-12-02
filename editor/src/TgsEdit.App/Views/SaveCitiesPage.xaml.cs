@@ -443,7 +443,7 @@ namespace TgsEdit.App.Views
                     Style = Ui.Style("BuildCell"),
                     Margin = new Thickness(0, 0, 8, 8),
                     Cursor = Cursors.Hand,
-                    ToolTip = BuildingNames[type] + "（存档槽 " + slot + "）：左键 +1，右键 −1"
+                    ToolTip = Infrastructure.CityBuildingInfo.Tooltip(type, level, "存档槽 " + slot)
                 };
                 if (changed)
                 {

@@ -119,12 +119,14 @@ function Save-FramePng([byte[]]$p,[pscustomobject]$info,[int]$frame,[int]$mode,[
   $bmp = New-Object System.Drawing.Bitmap -ArgumentList $w,$h
   for($y=0;$y -lt $info.H;$y++){
     $row=$rows[$y]
+    # 文件行 0 = 图像底部（REA FUN_00422094 目标行指针自下而上递减），导出时垂直翻转。
+    $dy = $info.H - 1 - $y
     for($x=0;$x -lt $info.W;$x++){
       $v=$row[$x]
-      if($v -lt 0){ $bmp.SetPixel($x,$y,[System.Drawing.Color]::FromArgb(255,0,255,0)); continue }
+      if($v -lt 0){ $bmp.SetPixel($x,$dy,[System.Drawing.Color]::FromArgb(255,0,255,0)); continue }
       if($info.Is8){ $c = Color555 $v }
       elseif($mode -eq 0){ $c = Color565 $v } else { $c = Color555 $v }
-      $bmp.SetPixel($x,$y,[System.Drawing.Color]::FromArgb(($c -shr 16) -band 255,($c -shr 8) -band 255,$c -band 255))
+      $bmp.SetPixel($x,$dy,[System.Drawing.Color]::FromArgb(($c -shr 16) -band 255,($c -shr 8) -band 255,$c -band 255))
     }
   }
   $bmp.Save($out,[System.Drawing.Imaging.ImageFormat]::Png); $bmp.Dispose()

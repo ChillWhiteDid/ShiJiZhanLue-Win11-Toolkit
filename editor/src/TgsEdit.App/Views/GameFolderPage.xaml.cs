@@ -7,6 +7,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Shapes;
 using TgsEdit.App.Controls;
+using TgsEdit.App.Services;
 using TgsEdit.Core;
 
 namespace TgsEdit.App.Views
@@ -486,19 +487,13 @@ namespace TgsEdit.App.Views
         {
             if (Shell == null || Shell.Game == null) return;
             DirectoryInfo parent = Directory.GetParent(Shell.Game.RootPath);
-            if (parent != null) OpenInExplorer(parent.FullName);
+            if (parent != null) ShellOpen.OpenFolder(Window.GetWindow(this), parent.FullName);
         }
 
         private void CrumbRoot_Click(object sender, RoutedEventArgs e)
         {
             if (Shell == null || Shell.Game == null) return;
-            OpenInExplorer(Shell.Game.RootPath);
-        }
-
-        private static void OpenInExplorer(string path)
-        {
-            try { Process.Start("explorer.exe", "\"" + path + "\""); }
-            catch (Exception) { }
+            ShellOpen.OpenFolder(Window.GetWindow(this), Shell.Game.RootPath);
         }
     }
 }

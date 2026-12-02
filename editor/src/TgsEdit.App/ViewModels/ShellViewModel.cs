@@ -271,16 +271,23 @@ namespace TgsEdit.App.ViewModels
         /// <summary>弹系统文件夹选择器；识别成功后记住目录并刷新。</summary>
         public bool OpenGameFolder()
         {
-            using (var dialog = new System.Windows.Forms.FolderBrowserDialog())
-            {
-                dialog.Description = "选择《世纪战略》游戏目录（含 Tgs.exe）";
-                dialog.ShowNewFolderButton = false;
-                if (!string.IsNullOrWhiteSpace(Settings.LastGameDir) && Directory.Exists(Settings.LastGameDir))
-                    dialog.SelectedPath = Settings.LastGameDir;
+            string initial = null;
+            if (!string.IsNullOrWhiteSpace(Settings.LastBrowseDir) && Directory.Exists(Settings.LastBrowseDir))
+                initial = Settings.LastBrowseDir;
+            else if (!string.IsNullOrWhiteSpace(Settings.LastGameDir))
+                initial = Path.GetDirectoryName(Settings.LastGameDir);
 
-                if (dialog.ShowDialog() != System.Windows.Forms.DialogResult.OK) return false;
-                return LoadGameDirectory(dialog.SelectedPath, false);
+            string selected;
+            if (!FolderPicker.PickFolder(Application.Current.MainWindow,
+                    "选择《世纪战略》游戏目录（含 Tgs.exe）", initial, out selected))
+            {
+                return false;
             }
+
+            // 记住本次浏览位置：下次从所选目录的上一级开始，方便在同级目录里切换。
+            Settings.LastBrowseDir = Path.GetDirectoryName(selected) ?? selected;
+            Settings.Save();
+            return LoadGameDirectory(selected, false);
         }
 
         /// <summary>探测并记住游戏目录；失败弹提示，不影响当前页面。</summary>

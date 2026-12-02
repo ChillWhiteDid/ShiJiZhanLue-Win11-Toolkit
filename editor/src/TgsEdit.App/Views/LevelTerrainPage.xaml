@@ -260,13 +260,14 @@
                 </StackPanel>
               </Border>
 
-              <Button Grid.Column="6" Style="{StaticResource Button.Ghost}" Height="28"
-                      Padding="10,0" IsEnabled="False"
-                      ToolTip="需要启动游戏并接入控制通道（P2.1 已有 hook 基础，后续接入）">
+              <Button Grid.Column="6" x:Name="GamePreviewButton" Style="{StaticResource Button.Ghost}" Height="28"
+                      Padding="10,0" Click="GamePreview_Click"
+                      ToolTip="切换示意图 / 游戏实际贴图（data1.mfm 地形与 .ren 单位立绘）">
                 <StackPanel Orientation="Horizontal">
                   <c:IconPresenter Width="14" Height="14" Data="{StaticResource Icon.i-eye}"
-                                   Stroke="{StaticResource Brush.Text3}" />
-                  <TextBlock Text="游戏内预览" Margin="6,0,0,0" Foreground="{StaticResource Brush.Text3}" />
+                                   Stroke="{StaticResource Brush.Text2}" />
+                  <TextBlock x:Name="GamePreviewText" Text="游戏渲染" Margin="6,0,0,0"
+                             Foreground="{StaticResource Brush.Text2}" />
                 </StackPanel>
               </Button>
             </Grid>
@@ -283,7 +284,7 @@
 
             <Border Style="{StaticResource MapOverlay}" HorizontalAlignment="Right" VerticalAlignment="Top"
                     Margin="14" Padding="7,7,11,7">
-              <StackPanel x:Name="LegendPanel" Orientation="Horizontal" />
+              <StackPanel x:Name="LegendPanel" Orientation="Vertical" />
             </Border>
 
             <Border Style="{StaticResource MapOverlay}" HorizontalAlignment="Left" VerticalAlignment="Bottom"

@@ -76,9 +76,23 @@
         <StackPanel Orientation="Horizontal">
           <TextBlock Text="UNIT" Style="{StaticResource Text.Mono}" FontSize="11"
                      Foreground="{StaticResource Brush.Text3}" VerticalAlignment="Center" Margin="0,0,8,0" />
+          <Button Style="{StaticResource Button.IconSmall}" Click="PrevUnit_Click" ToolTip="上一单位"
+                  Margin="0,0,2,0" VerticalAlignment="Center">
+            <c:IconPresenter Width="13" Height="13" Data="{StaticResource Icon.i-chevron-right}"
+                             Stroke="{StaticResource Brush.Text2}">
+              <c:IconPresenter.LayoutTransform>
+                <RotateTransform Angle="180" />
+              </c:IconPresenter.LayoutTransform>
+            </c:IconPresenter>
+          </Button>
           <TextBlock x:Name="UnitName" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center"
-                     Text="单位" />
-          <Border x:Name="UnitChip" Style="{StaticResource Chip.Trace}" Margin="10,0,0,0">
+                     Margin="4,0" Text="单位" />
+          <Button Style="{StaticResource Button.IconSmall}" Click="NextUnit_Click" ToolTip="下一单位"
+                  Margin="0,0,6,0" VerticalAlignment="Center">
+            <c:IconPresenter Width="13" Height="13" Data="{StaticResource Icon.i-chevron-right}"
+                             Stroke="{StaticResource Brush.Text2}" />
+          </Button>
+          <Border x:Name="UnitChip" Style="{StaticResource Chip.Trace}" Margin="4,0,0,0">
             <TextBlock x:Name="UnitChipText" Style="{StaticResource Text.Chip}"
                        Foreground="{StaticResource Brush.TraceInk}" />
           </Border>
@@ -139,9 +153,13 @@
             <ColumnDefinition Width="*" />
             <ColumnDefinition Width="Auto" />
           </Grid.ColumnDefinitions>
-          <Border Grid.Column="0" Style="{StaticResource SegGroup}" Height="28">
-            <StackPanel x:Name="LevelSeg" Orientation="Horizontal" />
-          </Border>
+          <StackPanel Grid.Column="0" Orientation="Horizontal">
+            <TextBlock Text="等级" FontSize="11" VerticalAlignment="Center"
+                       Foreground="{StaticResource Brush.Text3}" Margin="0,0,7,0" />
+            <Border Style="{StaticResource SegGroup}" Height="28">
+              <StackPanel x:Name="LevelSeg" Orientation="Horizontal" />
+            </Border>
+          </StackPanel>
           <TextBlock Grid.Column="2" VerticalAlignment="Center" FontSize="12"
                      Foreground="{StaticResource Brush.Text3}">
             <Run Text="槽偏移 " /><Run x:Name="SlotOffsetRun" Text="—" FontFamily="{StaticResource Font.Mono}"
@@ -156,11 +174,16 @@
           </Grid.ColumnDefinitions>
           <TextBlock Grid.Column="0" Text="变体" FontSize="11" VerticalAlignment="Center"
                      Foreground="{StaticResource Brush.Text3}" Margin="0,0,7,0" />
-          <Border Grid.Column="1" Style="{StaticResource SegGroup}" Height="26" HorizontalAlignment="Left">
-            <StackPanel x:Name="VariantSeg" Orientation="Horizontal" />
-          </Border>
-          <TextBlock Grid.Column="2" FontSize="11" VerticalAlignment="Center"
-                     Foreground="{StaticResource Brush.Text3}" Text="列 5–7 游戏不读" />
+          <StackPanel x:Name="VariantSlots" Grid.Column="1" Orientation="Horizontal"
+                      HorizontalAlignment="Left" />
+          <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+            <Button x:Name="AdvancedVariantsButton" Style="{StaticResource LinkAction}" Padding="0"
+                    Height="22" Click="AdvancedVariants_Click" ToolTip="游戏只读前 5 列；列 5–7 可用此菜单编辑">
+              <TextBlock x:Name="AdvancedVariantsText" Text="编辑 5–7 列…" FontSize="11" Foreground="{StaticResource Brush.Text3}" />
+            </Button>
+            <TextBlock FontSize="11" VerticalAlignment="Center" Margin="10,0,0,0"
+                       Foreground="{StaticResource Brush.Text3}" Text="游戏只读前 5 列" />
+          </StackPanel>
         </Grid>
       </Grid>
 
@@ -299,7 +322,7 @@
               </Border>
               <StackPanel Margin="12">
                 <Border x:Name="ShotHost" Height="116" CornerRadius="{StaticResource Radius.2}"
-                        Background="{StaticResource Brush.ShotMap}"
+                        Background="{StaticResource Brush.ShotBg}"
                         BorderBrush="{StaticResource Brush.LineSoft}" BorderThickness="1"
                         ClipToBounds="True">
                   <Grid>
@@ -318,48 +341,21 @@
                   </Grid>
                 </Border>
 
+                <!-- 预览背景固定为「面板」（与游戏单位面板一致）；单位动画帧预览待 MAN.LIB 解析后再加控件。 -->
                 <Grid Margin="0,8,0,0">
                   <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="Auto" />
-                    <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
                   </Grid.ColumnDefinitions>
-                  <Border Grid.Column="0" Style="{StaticResource SegGroup}" Height="26"
-                          IsEnabled="False" ToolTip="动作→帧映射需要 MAN.LIB 解析（后续阶段）">
-                    <StackPanel Orientation="Horizontal">
-                      <RadioButton Style="{StaticResource SegItem}" Content="待机" />
-                      <RadioButton Style="{StaticResource SegItem}" Content="移动" IsChecked="True" />
-                      <RadioButton Style="{StaticResource SegItem}" Content="攻击" />
-                    </StackPanel>
-                  </Border>
-                  <Border Grid.Column="1" Style="{StaticResource SegGroup}" Height="26" Margin="6,0,0,0"
-                          IsEnabled="False" ToolTip="朝向→帧映射需要 MAN.LIB 解析（后续阶段）">
-                    <StackPanel Orientation="Horizontal">
-                      <RadioButton Style="{StaticResource SegItem}" Content="↑" />
-                      <RadioButton Style="{StaticResource SegItem}" Content="→" />
-                      <RadioButton Style="{StaticResource SegItem}" Content="↓" IsChecked="True" />
-                      <RadioButton Style="{StaticResource SegItem}" Content="←" />
-                    </StackPanel>
-                  </Border>
-                  <Border Grid.Column="2" Style="{StaticResource SegGroup}" Height="26" Margin="6,0,0,0"
-                          HorizontalAlignment="Center">
-                    <StackPanel Orientation="Horizontal">
-                      <RadioButton x:Name="BgMap" Style="{StaticResource SegItem}" Content="地图"
-                                   IsChecked="True" Click="Bg_Click" Tag="map" />
-                      <RadioButton x:Name="BgPanel" Style="{StaticResource SegItem}" Content="面板"
-                                   Click="Bg_Click" Tag="panel" />
-                    </StackPanel>
-                  </Border>
-                  <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center">
-                    <Button Style="{StaticResource Button.IconSmall}" Click="PrevFrame_Click" ToolTip="上一帧">
-                      <TextBlock Text="‹" FontSize="16" Foreground="{StaticResource Brush.Text2}" />
-                    </Button>
-                    <Button Style="{StaticResource Button.IconSmall}" Click="NextFrame_Click" ToolTip="下一帧"
-                            Margin="4,0,0,0">
-                      <TextBlock Text="›" FontSize="16" Foreground="{StaticResource Brush.Text2}" />
-                    </Button>
-                  </StackPanel>
+                  <TextBlock Grid.Column="0" FontSize="11" VerticalAlignment="Center"
+                             Foreground="{StaticResource Brush.Text3}">
+                    <Run Text="预览背景：面板" />
+                  </TextBlock>
+                  <TextBlock Grid.Column="1" FontSize="11" VerticalAlignment="Center"
+                             Foreground="{StaticResource Brush.Text3}"
+                             ToolTip="单位动作/朝向→动画帧号的映射在 MAN.LIB，尚未解析；当前只显示面板立绘单帧">
+                    <Run Text="动画帧预览需 MAN.LIB（后续）" />
+                  </TextBlock>
                 </Grid>
 
                 <Grid Margin="0,7,0,0">
@@ -385,7 +381,7 @@
                                    Stroke="{StaticResource Brush.Text3}" />
                   <TextBlock Grid.Column="1" Margin="8,0,0,0" FontSize="11" LineHeight="18"
                              Foreground="{StaticResource Brush.Text3}" TextWrapping="Wrap">
-                    槽里存模板 <Run x:Name="PicPathRun" FontFamily="{StaticResource Font.Mono}" Text="—" /><Run Text="，进游戏时改写成 " /><Run Text=".pa1" FontFamily="{StaticResource Font.Mono}" /><Run Text=" 到 data1.mfm 取帧。" />
+                    槽里存模板 <Run x:Name="PicPathRun" FontFamily="{StaticResource Font.Mono}" Text="—" /><Run Text="，进游戏时改写成 " /><Run Text=".pa1" FontFamily="{StaticResource Font.Mono}" /><Run Text=" 到 data1.mfm 取帧；面板立绘取 _PIC，地图上的单位才用动画包。" />
                   </TextBlock>
                 </Grid>
               </StackPanel>

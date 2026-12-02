@@ -43,6 +43,8 @@ namespace TgsEdit.App.Views
         private int _selX = -1;
         private int _selY = -1;
         private double _zoom = 0.75;
+        private GameMapAssets _gameAssets;
+        private bool _gameView;
 
 
         public bool ConfirmLeave(string action)
@@ -395,6 +397,60 @@ namespace TgsEdit.App.Views
 
         private void ZoomOut_Click(object sender, RoutedEventArgs e) { SetZoom(_zoom - 0.1); }
         private void ZoomIn_Click(object sender, RoutedEventArgs e) { SetZoom(_zoom + 0.1); }
+
+        private void GamePreview_Click(object sender, RoutedEventArgs e)
+        {
+            if (_mis == null || Shell == null) return;
+            try
+            {
+                Mouse.OverrideCursor = Cursors.Wait;
+                if (!_gameView)
+                {
+                    if (_gameAssets == null)
+                    {
+                        string error;
+                        _gameAssets = GameMapAssets.Create(Shell.Game, _mis, out error);
+                        if (_gameAssets == null)
+                        {
+                            MessageBox.Show(Window.GetWindow(this), "加载游戏贴图失败：" + error, "游戏渲染",
+                                MessageBoxButton.OK, MessageBoxImage.Warning);
+                            return;
+                        }
+                    }
+                    Map.GameAssets = _gameAssets;
+                    Map.GameMode = true;
+                    _gameView = true;
+                    GamePreviewText.Text = "示意图";
+                }
+                else
+                {
+                    Map.GameMode = false;
+                    _gameView = false;
+                    GamePreviewText.Text = "游戏渲染";
+                }
+                Map.InvalidateMeasure();
+                Map.InvalidateVisual();
+                Map.UpdateLayout();
+                if (_gameView) FitGameView();
+                else SetZoom(0.75);
+                if (Shell != null) Shell.RefreshStatus();
+            }
+            finally
+            {
+                Mouse.OverrideCursor = null;
+            }
+        }
+
+        private void FitGameView()
+        {
+            if (_mis == null || MapHost == null) return;
+            double nativeW = _mis.W * 62 + 31;
+            double nativeH = (_mis.H - 1) * 53 + 70 + 12;
+            double availW = Math.Max(160, MapHost.ActualWidth - 24);
+            double availH = Math.Max(120, MapHost.ActualHeight - 24);
+            double fit = Math.Min(availW / nativeW, availH / nativeH);
+            SetZoom(Math.Max(0.10, Math.Min(1.0, fit)));
+        }
         private void ZoomLabel_Click(object sender, RoutedEventArgs e) { ZoomLabel.IsChecked = true; }
 
         private void SetZoom(double zoom)
@@ -614,24 +670,57 @@ namespace TgsEdit.App.Views
 
             foreach (int t in teams)
             {
-                var item = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 14, 0) };
+                var item = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 4) };
                 item.Children.Add(new Border { Width = 10, Height = 10, CornerRadius = new CornerRadius(2), Background = TeamBrush(t), VerticalAlignment = VerticalAlignment.Center });
                 item.Children.Add(new TextBlock { Text = "t" + t, Margin = new Thickness(6, 0, 0, 0), FontSize = 12, Foreground = Ui.Brush("Brush.Text2") });
                 LegendPanel.Children.Add(item);
             }
 
-            var cityItem = new StackPanel { Orientation = Orientation.Horizontal };
-            var icon = new IconPresenter
+            var cityItem = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 4) };
+            var citySample = new Grid { Width = 14, Height = 12, VerticalAlignment = VerticalAlignment.Center };
+            citySample.Children.Add(new Border
             {
-                Data = Ui.Res<Geometry>("Icon.i-city"),
-                Stroke = Ui.Brush("Brush.Text3"),
-                Width = 12,
-                Height = 12,
+                Background = Ui.Brush("Brush.TeamNeutral"),
+                BorderBrush = Ui.Brush("Brush.CityInk"),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(2)
+            });
+            citySample.Children.Add(new System.Windows.Shapes.Ellipse
+            {
+                Width = 4,
+                Height = 4,
+                Fill = Brushes.White,
+                HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Center
-            };
-            cityItem.Children.Add(icon);
-            cityItem.Children.Add(new TextBlock { Text = "城市", Margin = new Thickness(6, 0, 0, 0), FontSize = 12, Foreground = Ui.Brush("Brush.Text2") });
+            });
+            cityItem.Children.Add(citySample);
+            cityItem.Children.Add(new TextBlock
+            {
+                Text = "城市（归属色 + 白点）",
+                Margin = new Thickness(6, 0, 0, 0),
+                FontSize = 12,
+                Foreground = Ui.Brush("Brush.Text2")
+            });
             LegendPanel.Children.Add(cityItem);
+
+            var unitItem = new StackPanel { Orientation = Orientation.Horizontal };
+            unitItem.Children.Add(new System.Windows.Shapes.Ellipse
+            {
+                Width = 10,
+                Height = 10,
+                Fill = Ui.Brush("Brush.TeamNeutral"),
+                Stroke = Ui.Brush("Brush.CityInk"),
+                StrokeThickness = 1,
+                VerticalAlignment = VerticalAlignment.Center
+            });
+            unitItem.Children.Add(new TextBlock
+            {
+                Text = "单位（圆形）",
+                Margin = new Thickness(6, 0, 0, 0),
+                FontSize = 12,
+                Foreground = Ui.Brush("Brush.Text2")
+            });
+            LegendPanel.Children.Add(unitItem);
         }
 
         // ================= 单元格编辑 =================
