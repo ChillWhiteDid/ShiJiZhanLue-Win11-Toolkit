@@ -3,7 +3,7 @@
 《世纪战略》（1999 年 2D 回合制战略游戏，主程序 `Tgs.exe`）的 **Win11 运行中间层**与**数据 / 存档工具**仓库。
 目标：让原版游戏在 Windows 11 上直接跑起来（**不改 EXE、不重写引擎**），并逐步提供 `data1.mfm` / `.mis` / `.ren` / `.Tgs` 等数据的读取与修改工具。
 
-> **当前状态（2026-12-02）：P0/P1/P2/P2.1 完成——原版可在 Win11 启动并进入关卡；P3 数据格式完成（`.pa1` / `.ren` / `.mis` / `.Tgs` 均有字段表 + 解析工具 + 无损往返，`.Tgs` 改档实测生效）；P4 数据编辑器 2.0 已完成并发布。**
+> **当前状态（2026-12-02）：P0/P1/P2/P2.1 完成——原版可在 Win11 启动并进入关卡；P3 数据格式完成（`.pa1` / `.ren` / `.mis` / `.Tgs` 均有字段表 + 解析工具 + 无损往返，`.Tgs` 改档实测生效）；P4 数据编辑器 2.1 已完成并发布。**
 >
 > - ✅ **P0**：静态逆向分析（[`doc/reverse/core/世纪战略-分析报告.md`](doc/reverse/core/世纪战略-分析报告.md)，**v4.7**；摘要见 [`doc/reverse/README.md`](doc/reverse/README.md) §0）；`data1.mfm` 容器工具 [`tools/mfm-tool.ps1`](tools/mfm-tool.ps1)（list / verify / extract / replace，本仓库已实测往返一致）。
 > - ✅ **P1**：见 [`doc/shim/P1-兼容性实测.md`](doc/shim/P1-兼容性实测.md)。结论：Win11 本机 `SetDisplayMode` 对 **8/16/24/32bpp 全部**返回 `DDERR_UNSUPPORTED`；原版请求 **16bpp 独占全屏**，失败后弹 `SetDisplayMode fail` 并**干净退出（退出码 0）**；**窗口模式补丁不足以绕过，中间层必需**。
@@ -12,7 +12,8 @@
 > - 📦 **发布 v1.0（2026-11-30）**：[GitHub Releases](https://github.com/ChillWhiteDid/ShiJiZhanLue-Win11-Toolkit/releases/tag/v1.0) 提供便携包（两个 DLL + tools/build/doc + 空 `out\game`，**不含游戏本体**）；打包脚本 [`dist/make-release.ps1`](dist/make-release.ps1)。
 > - ✅ **P3 数据格式完成（2026-11-30 至 2026-12-01）**：`TgsUnit.ren`（容器 / 组 / 单位 / 10 级×8 变体槽 / 加载器 / 战斗字段 / 关卡单位记录）、`.mis`（23 文件：头部 / 三段文本 / 网格 / 城市 / 单位表 + 单元格语义 + 渲染链）、`.pa1`（PAKB 16bpp+8bpp，580/580 全量解码）、`.Tgs`（存档布局 4/4 校验，U10 结案：无校验和、改档实测生效）全部解析并完成无损往返；四个解析工具 `verify` 全 PASS。规格与工具入口见 §1 的「P3 数据格式：规格与解析工具」表。
 > - 📦 **发布 v2.0（2026-12-02）**：[数据编辑器 2.0](https://github.com/ChillWhiteDid/ShiJiZhanLue-Win11-Toolkit/releases/tag/v2.0) 便携包（`TgsEdit.exe` + `TgsEdit.Core.dll`，需 .NET Framework 4.8；**不含游戏本体**）；Win11 运行工具包仍为 v1.0。打包脚本 [`dist/make-editor-release.ps1`](dist/make-editor-release.ps1)。
-> - ✅ **P4 数据编辑器（TgsEdit 2.0）**：net48 + WPF，13 页（游戏目录 / 单位数值 / 图像资源 / 关卡地形·城市·单位·摘要 / 存档头部·城市 / data1.mfm / 设置 / 关于），`.mis` / `.Tgs` / `.ren` 读写 + 真实 `.pa1`/`.pak` 预览 + 「游戏渲染」贴图视图；写盘走备份/原子替换/重读校验。详见 [`editor/README.md`](editor/README.md)。
+> - 📦 **发布 v2.1（2026-12-02）**：[数据编辑器 2.1](https://github.com/ChillWhiteDid/ShiJiZhanLue-Win11-Toolkit/releases/tag/v2.1) 新增单位能力/地形移动消耗雷达图与六角地图任务栏图标；其余同 2.0。
+> - ✅ **P4 数据编辑器（TgsEdit 2.1）**：net48 + WPF，13 页（游戏目录 / 单位数值 / 图像资源 / 关卡地形·城市·单位·摘要 / 存档头部·城市 / data1.mfm / 设置 / 关于），`.mis` / `.Tgs` / `.ren` 读写 + 真实 `.pa1`/`.pak` 预览 + 「游戏渲染」贴图视图 + 单位雷达图；写盘走备份/原子替换/重读校验。详见 [`editor/README.md`](editor/README.md)。
 > - 路线见 [§5](#5-路线图)；数据层汇总见 [`doc/数据层分析总览.md`](doc/数据层分析总览.md)；Win11 侧现状与根因见 [`doc/shim/Win11运行现状与路线.md`](doc/shim/Win11运行现状与路线.md)。
 
 ---
@@ -26,8 +27,8 @@
 | [`doc/shim/`](doc/shim/Win11运行现状与路线.md) | P1 兼容性实测（含证据）；P2 中间层（呈现层，已可玩）；P2.1 逻辑层 hook（M1+M2+M3+M3b 完成）；Win11 不能运行原因定案（报告 §12.9） | ✅ P1 / ✅ P2 / ✅ P2.1 |
 | [`doc/editor/`](doc/editor/数据与存档修改器规划.md) | 数据 / 存档修改器的可行性排序与分阶段计划；`TgsUnit.ren` / `.mis` / `.pa1` / `.Tgs` 四份格式规格（P3） | ✅ 规格齐备 / 📝 修改器规划 |
 | `shim/` `build/` | DirectDraw 探针（✅ P1）/ 假 DirectDraw 代理（✅ P2，`shim\proxy\ddraw-proxy.c`）/ 逻辑层 hook 模块（✅ P2.1 M1–M3b，`shim\hook\*.c`）；`build-probe.bat` ✅ / `build-proxy.bat` ✅ / `build-hook.bat` ✅ | ✅ 主链路可用 |
-| `editor/` `bin/` | 数据编辑器 TgsEdit 2.0（net48 / WPF，13 页 + 写盘）；`bin\` 为 DLL 构建产物（`ddraw.dll` / `tgs-hook.dll`，可重建） | ✅ 编辑器 2.0 / ✅ DLL 可用 |
-| [`dist/`](dist/README.md) | 便携包与发布：`make-release.ps1`（工具包 v1.0）、`make-editor-release.ps1`（编辑器 v2.0） | ✅ v1.0 / v2.0 已发布 |
+| `editor/` `bin/` | 数据编辑器 TgsEdit 2.1（net48 / WPF，13 页 + 雷达图 + 写盘）；`bin\` 为 DLL 构建产物（`ddraw.dll` / `tgs-hook.dll`，可重建） | ✅ 编辑器 2.1 / ✅ DLL 可用 |
+| [`dist/`](dist/README.md) | 便携包与发布：`make-release.ps1`（工具包 v1.0）、`make-editor-release.ps1`（编辑器 v2.0/v2.1） | ✅ v1.0 / v2.0 / v2.1 已发布 |
 | `out/` | 本地运行目录：只保留游戏副本 `out/game`（第三方版权，不入库）；派生容器 / 证据 / 临时文件可再生成、已清理（见 [`out/README.md`](out/README.md)） | 本地 |
 
 ### P3 数据格式：规格与解析工具

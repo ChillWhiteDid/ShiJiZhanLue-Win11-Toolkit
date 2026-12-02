@@ -1,17 +1,17 @@
 ﻿# dist\ —— 便携包与发布
 
-**当前发布：数据编辑器 v2.0（2026-12-02）；Win11 工具包 v1.0（2026-11-30）**
+**当前发布：数据编辑器 v2.1（2026-12-02）；Win11 工具包 v1.0（2026-11-30）**
 
 ## 1. 打包
 
-### 1.1 数据编辑器 v2.0
+### 1.1 数据编辑器 v2.1
 
 ```powershell
 # 前置：构建编辑器
 build\build-editor.bat
 
-# 生成 dist\ShiJiZhanLue-Editor-v2.0.zip + SHA256SUMS-editor.txt
-powershell -NoProfile -ExecutionPolicy Bypass -File dist\make-editor-release.ps1 -Version 2.0
+# 生成 dist\ShiJiZhanLue-Editor-v2.1.zip + SHA256SUMS-editor.txt
+powershell -NoProfile -ExecutionPolicy Bypass -File dist\make-editor-release.ps1 -Version 2.1
 ```
 
 `make-editor-release.ps1` 会校验 `editor\Directory.Build.props` 的 `<Version>`、`App.xaml.cs` 的 `AppVersion` 与 `-Version` 一致。包内含 `TgsEdit.exe` / `TgsEdit.Core.dll` / `启动编辑器.cmd` / `使用说明.txt` / `LICENSE`，**不含游戏本体**，运行需要 .NET Framework 4.8。
@@ -54,5 +54,6 @@ ShiJiZhanLue-Win11-Toolkit-vX.Y\
 
 ## 4. 历史
 
+- v2.1（2026-12-02）：数据编辑器新增单位能力/地形移动消耗雷达图、六角地图任务栏图标；其余同 v2.0。
 - v2.0（2026-12-02）：数据编辑器 TgsEdit 2.0 发布（13 页；`.mis` / `.Tgs` / `.ren` 编辑 + 真实资源预览 + 游戏渲染视图；写盘备份/原子替换/重读校验）。Win11 中间层仍为 v1.0。
 - v1.0（2026-11-30）：首个公开版。Win11 可启动并进关卡；P2.1 逻辑层 hook（M2 分辨率、M3 选中框、M3b 地图栅格）；游戏退出后自动清理 `C:\TgsFinal` 联接；仓库 Standalone（无外部依赖）。发布包不含游戏本体。
