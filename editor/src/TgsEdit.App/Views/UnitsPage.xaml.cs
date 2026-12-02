@@ -518,6 +518,7 @@ namespace TgsEdit.App.Views
             BuildFlags(filled);
             UpdateDirty();
             LoadPreview(filled);
+            UpdateRadars();
             if (Shell != null) Shell.RefreshStatus();
         }
 
@@ -862,6 +863,64 @@ namespace TgsEdit.App.Views
         {
             int domain = _unit != null ? DomainOf(_unit) : -1;
             ShotTag.Text = (domain >= 0 ? DomainNames[domain] : "单位") + " · 面板 1:1";
+        }
+
+        /// <summary>
+        /// 检查器里的两张雷达图：能力 = 游戏面板 20 项（各轴独立归一化）；地形 = 12 种移动消耗。
+        /// 数值直接来自当前槽，和上方字段同源；-1 地形按不可通行画在中心并用 × 标注。
+        /// </summary>
+        private void UpdateRadars()
+        {
+            if (GameRadar == null || TerrainRadar == null) return;
+            bool filled = _ren != null && _unit != null && _ren.IsSlotFilled(_unit.Index, _level, _variant);
+            if (!filled)
+            {
+                GameRadar.Axes = null;
+                GameRadar.EmptyText = "空槽（未解锁组合）";
+                GameRadar.ToolTip = null;
+                TerrainRadar.Axes = null;
+                TerrainRadar.EmptyText = "空槽（未解锁组合）";
+                TerrainRadar.ToolTip = null;
+                return;
+            }
+
+            string[] domainShort = { "步", "车", "飞", "舰", "潜" };
+            var game = new List<RadarAxis>();
+            var gameTip = new List<string>();
+            Action<string, int, double> addGame = delegate(string label, int offset, double max)
+            {
+                int v = _ren.GetSlotField(_unit.Index, _level, _variant, offset);
+                game.Add(new RadarAxis(label, v, max));
+                gameTip.Add(label + "：" + v);
+            };
+            addGame("机动", 0x58, 100);
+            addGame("油量", 0x5C, 100);
+            addGame("弹药", 0x60, 100);
+            addGame("射程", 0x64, 20);
+            addGame("隐蔽", 0x68, 10);
+            addGame("侦察", 0x6C, 10);
+            addGame("探空", 0x70, 10);
+            addGame("反潜", 0x74, 10);
+            addGame("生存", 0x78, 10);
+            addGame("杀伤", 0x7C, 100);
+            for (int d = 0; d < 5; d++) addGame("装" + domainShort[d], 0x80 + d * 4, 100);
+            for (int d = 0; d < 5; d++) addGame("防" + domainShort[d], 0x94 + d * 4, 100);
+            GameRadar.ShowValues = false;
+            GameRadar.Axes = game;
+            GameRadar.ToolTip = string.Join("\n", gameTip);
+
+            var terrain = new List<RadarAxis>();
+            var terrainTip = new List<string>();
+            for (int i = 0; i < 12; i++)
+            {
+                int v = _ren.GetSlotField(_unit.Index, _level, _variant, 0xA8 + i * 4);
+                bool impassable = v < 0;
+                terrain.Add(new RadarAxis(TerrainNames[i], impassable ? 0 : v, 30) { Impassable = impassable });
+                terrainTip.Add(TerrainNames[i] + "：" + (impassable ? "不可通行" : v.ToString()));
+            }
+            TerrainRadar.ShowValues = true;
+            TerrainRadar.Axes = terrain;
+            TerrainRadar.ToolTip = string.Join("\n", terrainTip);
         }
 
         private void LoadPreview(bool filled)

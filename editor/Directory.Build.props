@@ -1,4 +1,4 @@
-<Project>
+﻿<Project>
 
   <!--
     世纪战略数据编辑器（TgsEdit）公共构建属性，作用于 editor\ 下所有工程。
@@ -22,7 +22,7 @@
     <AutoGenerateBindingRedirects>true</AutoGenerateBindingRedirects>
     <Company>TGS Toolkit</Company>
     <Product>TgsEdit</Product>
-    <Version>2.0</Version>
+    <Version>2.1</Version>
   </PropertyGroup>
 
   <ItemGroup>

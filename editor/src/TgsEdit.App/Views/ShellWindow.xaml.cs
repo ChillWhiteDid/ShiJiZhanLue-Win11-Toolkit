@@ -2,6 +2,7 @@ using System;
 using System.ComponentModel;
 using System.Windows;
 using System.Windows.Input;
+using System.Windows.Media.Imaging;
 using TgsEdit.App.Infrastructure;
 using TgsEdit.App.ViewModels;
 
@@ -15,6 +16,14 @@ namespace TgsEdit.App.Views
         public ShellWindow()
         {
             InitializeComponent();
+            try
+            {
+                Icon = BitmapFrame.Create(new Uri("pack://application:,,,/Assets/TgsEdit.ico", UriKind.Absolute));
+            }
+            catch (Exception)
+            {
+                // 图标资源异常不应阻止编辑器启动
+            }
             ViewModel = new ShellViewModel(App.Settings);
             DataContext = ViewModel;
             Closing += ShellWindow_Closing;

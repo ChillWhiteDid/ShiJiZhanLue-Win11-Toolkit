@@ -89,6 +89,10 @@ namespace TgsEdit.App
 
                 CheckStatusBar(window, sb, errors);
                 CheckTheme(sb, errors);
+                if (window.Icon == null)
+                    errors.Add("窗口图标未加载（Assets/TgsEdit.ico）");
+                else
+                    sb.AppendLine("window icon OK : " + window.Icon.Width + "x" + window.Icon.Height);
 
                 string pickerError;
                 if (!Services.FolderPicker.SelfTest(out pickerError))
@@ -138,6 +142,38 @@ namespace TgsEdit.App
                     {
                         errors.Add("页面 " + key + " 失败：" + Describe(ex));
                     }
+                }
+
+                // 单位检查器雷达图：滚到检查器底部，确认两张雷达图能真实渲染并留档。
+                try
+                {
+                    window.ViewModel.NavigateTo("units");
+                    Pump();
+                    window.UpdateLayout();
+                    var radar = FindByName(window, "GameRadar");
+                    var scroller = radar != null ? FindAncestor<System.Windows.Controls.ScrollViewer>(radar) : null;
+                    if (radar == null)
+                    {
+                        errors.Add("单位页未找到雷达图 GameRadar");
+                    }
+                    else
+                    {
+                        if (scroller != null) scroller.ScrollToEnd();
+                        Pump();
+                        window.UpdateLayout();
+                        var rtb = new RenderTargetBitmap((int)window.ActualWidth, (int)window.ActualHeight,
+                            96, 96, PixelFormats.Pbgra32);
+                        rtb.Render(window);
+                        var enc = new PngBitmapEncoder();
+                        enc.Frames.Add(BitmapFrame.Create(rtb));
+                        string rp = Path.Combine(outDir, "smoke-units-radar.png");
+                        using (var fs = new FileStream(rp, FileMode.Create, FileAccess.Write)) enc.Save(fs);
+                        sb.AppendLine("page OK : units-radar  单位能力/地形雷达  → " + Path.GetFileName(rp));
+                    }
+                }
+                catch (Exception ex)
+                {
+                    errors.Add("单位雷达图渲染失败：" + Describe(ex));
                 }
 
                 // 游戏贴图视图：在地形页点一次「游戏渲染」，确认真实贴图路径可用并留档截图。
@@ -244,6 +280,18 @@ namespace TgsEdit.App
                 if (fe != null && fe.Name == name) return fe;
                 FrameworkElement nested = FindByName(child, name);
                 if (nested != null) return nested;
+            }
+            return null;
+        }
+
+        private static T FindAncestor<T>(DependencyObject child) where T : DependencyObject
+        {
+            DependencyObject current = child;
+            while (current != null)
+            {
+                T typed = current as T;
+                if (typed != null) return typed;
+                current = VisualTreeHelper.GetParent(current);
             }
             return null;
         }

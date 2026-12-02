@@ -402,6 +402,34 @@
             </StackPanel>
           </Border>
 
+          <!-- 能力雷达（游戏面板 20 项） -->
+          <Border Style="{StaticResource Card}" Margin="0,0,0,12">
+            <StackPanel>
+              <Border Style="{StaticResource CardHead}">
+                <DockPanel>
+                  <TextBlock Text="能力雷达" Style="{StaticResource Text.CardHead}" />
+                  <TextBlock Text="游戏面板 20 项 · 归一化 · 悬停看数值" Style="{StaticResource Text.Faint}"
+                             FontSize="12" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                </DockPanel>
+              </Border>
+              <c:RadarChartView x:Name="GameRadar" Height="300" Margin="4,2,4,2" />
+            </StackPanel>
+          </Border>
+
+          <!-- 地形移动消耗雷达 -->
+          <Border Style="{StaticResource Card}" Margin="0,0,0,12">
+            <StackPanel>
+              <Border Style="{StaticResource CardHead}">
+                <DockPanel>
+                  <TextBlock Text="地形移动消耗雷达" Style="{StaticResource Text.CardHead}" />
+                  <TextBlock Text="数值越大越慢 · × = 不可通行" Style="{StaticResource Text.Faint}"
+                             FontSize="12" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                </DockPanel>
+              </Border>
+              <c:RadarChartView x:Name="TerrainRadar" Height="250" ShowValues="True" Margin="4,2,4,2" />
+            </StackPanel>
+          </Border>
+
           <!-- 写入前检查 -->
           <Border Style="{StaticResource Card}" Margin="0,0,0,12">
             <StackPanel>

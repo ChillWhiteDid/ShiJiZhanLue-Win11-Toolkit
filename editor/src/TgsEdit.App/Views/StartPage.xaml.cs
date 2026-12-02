@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -38,7 +38,7 @@ namespace TgsEdit.App.Views
 
         public override string StatusRight
         {
-            get { return Shell != null ? Shell.VersionText : "v2.0"; }
+            get { return Shell != null ? Shell.VersionText : "v2.1"; }
         }
 
         public override void OnActivated()

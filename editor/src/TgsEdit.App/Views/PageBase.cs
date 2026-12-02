@@ -1,4 +1,4 @@
-using System.Windows.Controls;
+﻿using System.Windows.Controls;
 using TgsEdit.App.ViewModels;
 
 namespace TgsEdit.App.Views
@@ -52,7 +52,7 @@ namespace TgsEdit.App.Views
 
         public virtual string StatusRight
         {
-            get { return Shell != null ? Shell.VersionText : "v2.0"; }
+            get { return Shell != null ? Shell.VersionText : "v2.1"; }
         }
 
         public virtual void OnActivated()
