@@ -1,4 +1,6 @@
-# editor\ —— 世纪战略数据编辑器（TgsEdit）
+﻿# editor\ —— 世纪战略数据编辑器（TgsEdit）
+
+> **发布：v2.0（2026-12-02）** 便携包见 [GitHub Releases v2.0](https://github.com/ChillWhiteDid/ShiJiZhanLue-Win11-Toolkit/releases/tag/v2.0)，运行需要 **.NET Framework 4.8**；包内不含游戏本体。打包命令：`powershell -NoProfile -ExecutionPolicy Bypass -File dist\make-editor-release.ps1 -Version 2.0`。
 
 **.NET Framework 4.8 + WPF** 桌面编辑器：打开游戏目录，编辑 `.mis` 任务/关卡、`.Tgs` 存档、`.ren` 单位数值，并按规范安全写回（备份到 `<游戏根>\backup\`，原子替换 + 重读校验）。
 设计依据：[`../doc/editor/编辑器UI开发说明.md`](../doc/editor/编辑器UI开发说明.md) + [`../doc/editor/design/shijizhanlue-editor/`](../doc/editor/design/shijizhanlue-editor/)。

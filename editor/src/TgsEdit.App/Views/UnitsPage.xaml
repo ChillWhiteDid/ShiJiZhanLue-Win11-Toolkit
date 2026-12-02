@@ -178,7 +178,7 @@
                       HorizontalAlignment="Left" />
           <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
             <Button x:Name="AdvancedVariantsButton" Style="{StaticResource LinkAction}" Padding="0"
-                    Height="22" Click="AdvancedVariants_Click" ToolTip="备用列 5–7：游戏不读取；仅当这些列有数据时可点击切换"> 
+                    Height="22" Click="AdvancedVariants_Click" ToolTip="备用列 5–7：游戏不读取；仅当这些列有数据时可点击切换">
               <TextBlock x:Name="AdvancedVariantsText" Text="编辑 5–7 列…" FontSize="11" Foreground="{StaticResource Brush.Text3}" />
             </Button>
             <TextBlock FontSize="11" VerticalAlignment="Center" Margin="10,0,0,0"
