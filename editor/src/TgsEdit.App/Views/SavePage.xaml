@@ -1,0 +1,212 @@
+<views:PageBase x:Class="TgsEdit.App.Views.SavePage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:views="clr-namespace:TgsEdit.App.Views"
+             xmlns:c="clr-namespace:TgsEdit.App.Controls"
+             TextOptions.TextFormattingMode="Display">
+  <Grid>
+    <Grid.ColumnDefinitions>
+      <ColumnDefinition Width="*" />
+      <ColumnDefinition Width="420" />
+    </Grid.ColumnDefinitions>
+
+    <Grid Grid.Column="0" Margin="12">
+      <Grid.RowDefinitions>
+        <RowDefinition Height="Auto" />
+        <RowDefinition Height="*" />
+      </Grid.RowDefinitions>
+
+      <views:SaveChrome x:Name="Chrome" Grid.Row="0" />
+
+      <Grid Grid.Row="1">
+        <Grid.RowDefinitions>
+          <RowDefinition Height="Auto" />
+          <RowDefinition Height="12" />
+          <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <!-- 文件结构 -->
+        <Border Grid.Row="0" Style="{StaticResource Panel}">
+          <Grid>
+            <Grid.RowDefinitions>
+              <RowDefinition Height="38" />
+              <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+            <Border Grid.Row="0" Style="{StaticResource PanelHead}">
+              <Grid>
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="Auto" />
+                  <ColumnDefinition Width="*" />
+                  <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBlock Grid.Column="0" Text="文件结构" Style="{StaticResource Text.PanelTitle}" />
+                <TextBlock Grid.Column="2" x:Name="FileSizeHint" Style="{StaticResource Text.Hint}" />
+              </Grid>
+            </Border>
+            <StackPanel Grid.Row="1" Margin="14,12,14,12">
+              <Border BorderBrush="{StaticResource Brush.LineSoft}" BorderThickness="1"
+                      CornerRadius="{StaticResource Radius.2}" ClipToBounds="True" Height="38">
+                <Grid x:Name="StructureGrid" />
+              </Border>
+              <Grid x:Name="StructureLegend" Margin="0,6,0,0" />
+            </StackPanel>
+          </Grid>
+        </Border>
+
+        <!-- 资金 | 头部参数 + 文本 -->
+        <Grid Grid.Row="2">
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="1*" />
+            <ColumnDefinition Width="12" />
+            <ColumnDefinition Width="1*" />
+          </Grid.ColumnDefinitions>
+
+          <Border Grid.Column="0" Style="{StaticResource Panel}">
+            <Grid>
+              <Grid.RowDefinitions>
+                <RowDefinition Height="38" />
+                <RowDefinition Height="*" />
+              </Grid.RowDefinitions>
+              <Border Grid.Row="0" Style="{StaticResource PanelHead}">
+                <Grid>
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                  </Grid.ColumnDefinitions>
+                  <StackPanel Grid.Column="0" Orientation="Horizontal">
+                    <TextBlock Text="阵营资金" Style="{StaticResource Text.PanelTitle}" />
+                    <TextBlock Text="0x11E4 · 7 × u32" Style="{StaticResource Text.PanelMeta}" Margin="8,0,0,0" />
+                  </StackPanel>
+                </Grid>
+              </Border>
+              <StackPanel Grid.Row="1" x:Name="FundsPanel" Margin="12" />
+            </Grid>
+          </Border>
+
+          <Grid Grid.Column="2">
+            <Grid.RowDefinitions>
+              <RowDefinition Height="Auto" />
+              <RowDefinition Height="12" />
+              <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+
+            <Border Grid.Row="0" Style="{StaticResource Panel}">
+              <Grid>
+                <Grid.RowDefinitions>
+                  <RowDefinition Height="38" />
+                  <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+                <Border Grid.Row="0" Style="{StaticResource PanelHead}">
+                  <Grid>
+                    <Grid.ColumnDefinitions>
+                      <ColumnDefinition Width="Auto" />
+                      <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Grid.Column="0" Orientation="Horizontal">
+                      <TextBlock Text="头部参数" Style="{StaticResource Text.PanelTitle}" />
+                      <TextBlock Text="0x10C4 – 0x10DC" Style="{StaticResource Text.PanelMeta}" Margin="8,0,0,0" />
+                    </StackPanel>
+                  </Grid>
+                </Border>
+                <StackPanel Grid.Row="1" Margin="12">
+                  <UniformGrid x:Name="HeaderParamsPanel" Columns="4" />
+                  <Grid Margin="0,11,0,0">
+                    <Grid.ColumnDefinitions>
+                      <ColumnDefinition Width="13" />
+                      <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <c:IconPresenter Grid.Column="0" Width="13" Height="13" VerticalAlignment="Top"
+                                     Margin="0,2,0,0" Data="{StaticResource Icon.i-warn}"
+                                     Stroke="{StaticResource Brush.Text3}" />
+                    <TextBlock Grid.Column="1" Margin="8,0,0,0" FontSize="11" LineHeight="18"
+                               Foreground="{StaticResource Brush.Text3}" TextWrapping="Wrap"
+                               Text="存档里的尺寸必须与同名 .mis 一致，改错会读档失败。" />
+                  </Grid>
+                </StackPanel>
+              </Grid>
+            </Border>
+
+            <Border Grid.Row="2" Style="{StaticResource Panel}">
+              <Grid>
+                <Grid.RowDefinitions>
+                  <RowDefinition Height="38" />
+                  <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+                <Border Grid.Row="0" Style="{StaticResource PanelHead}">
+                  <Grid>
+                    <Grid.ColumnDefinitions>
+                      <ColumnDefinition Width="Auto" />
+                      <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Grid.Column="0" Orientation="Horizontal">
+                      <TextBlock Text="存档文本" Style="{StaticResource Text.PanelTitle}" />
+                      <TextBlock Text="4 × 0x400 B" Style="{StaticResource Text.PanelMeta}" Margin="8,0,0,0" />
+                    </StackPanel>
+                  </Grid>
+                </Border>
+                <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto"
+                              HorizontalScrollBarVisibility="Disabled">
+                  <StackPanel x:Name="TextsPanel" />
+                </ScrollViewer>
+              </Grid>
+            </Border>
+          </Grid>
+        </Grid>
+      </Grid>
+    </Grid>
+
+    <!-- 检查器：本会话改动 -->
+    <Border Grid.Column="1" Background="{StaticResource Brush.Surface}"
+            BorderBrush="{StaticResource Brush.LineSoft}" BorderThickness="1,0,0,0">
+      <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                    Padding="12">
+        <StackPanel>
+          <Grid Margin="2,2,2,0">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="30" />
+              <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <Border Grid.Column="0" Width="30" Height="30" CornerRadius="5" VerticalAlignment="Top"
+                    Background="{StaticResource Brush.InspBlueBg}"
+                    BorderBrush="{StaticResource Brush.InspBlueBorder}" BorderThickness="1">
+              <c:IconPresenter Width="16" Height="16" Data="{StaticResource Icon.i-copy}"
+                               Stroke="{StaticResource Brush.InspBlueInk}"
+                               HorizontalAlignment="Center" VerticalAlignment="Center" />
+            </Border>
+            <StackPanel Grid.Column="1" Margin="10,0,0,0">
+              <TextBlock Text="本会话改动" FontSize="16" FontWeight="SemiBold" />
+              <TextBlock x:Name="ChangesSub" FontSize="12" Foreground="{StaticResource Brush.Text3}"
+                         Margin="0,2,0,0" Text="存档与关卡分开写 · 共 0 处" />
+            </StackPanel>
+          </Grid>
+
+          <Border Style="{StaticResource Card}" Margin="0,12,0,12">
+            <StackPanel>
+              <Border Style="{StaticResource CardHead}">
+                <DockPanel>
+                  <TextBlock x:Name="ChangesFileLabel" Text="存档" Style="{StaticResource Text.CardHead}" />
+                  <TextBlock x:Name="ChangesCountHint" Style="{StaticResource Text.Faint}" FontSize="12"
+                             HorizontalAlignment="Right" VerticalAlignment="Center" Text="0 处" />
+                </DockPanel>
+              </Border>
+              <StackPanel x:Name="ChangesPanel" Margin="12" />
+            </StackPanel>
+          </Border>
+
+          <Button x:Name="RevertAllButton" Style="{StaticResource Button.Base}" Height="30"
+                  Margin="0,0,0,10" Click="RevertAll_Click">
+            <StackPanel Orientation="Horizontal">
+              <c:IconPresenter Width="14" Height="14" Data="{StaticResource Icon.i-history}"
+                               Stroke="{StaticResource Brush.Text}" />
+              <TextBlock Text="全部还原" Margin="6,0,0,0" />
+            </StackPanel>
+          </Button>
+
+          <TextBlock FontSize="11" LineHeight="18" TextWrapping="Wrap"
+                     Foreground="{StaticResource Brush.Text3}"
+                     Text="存档没有校验和，改完直接生效；但写错字段仍可能让存档不可用——建议先写副本、进游戏验证再覆盖。" />
+        </StackPanel>
+      </ScrollViewer>
+    </Border>
+  </Grid>
+</views:PageBase>

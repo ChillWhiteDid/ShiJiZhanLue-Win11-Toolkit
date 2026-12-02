@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    数据层（唯一权威解析实现）：游戏目录识别、GBK 编解码、备份/原子写盘，
+    以及后续 .mis / .Tgs / .ren / .pak / .pa1 的解析与写回。
+    纯 C#，不依赖任何 UI 程序集；CLI 与 WPF 共用。
+  -->
+  <PropertyGroup>
+    <OutputType>Library</OutputType>
+    <RootNamespace>TgsEdit.Core</RootNamespace>
+    <AssemblyName>TgsEdit.Core</AssemblyName>
+    <PlatformTarget>AnyCPU</PlatformTarget>
+  </PropertyGroup>
+
+</Project>

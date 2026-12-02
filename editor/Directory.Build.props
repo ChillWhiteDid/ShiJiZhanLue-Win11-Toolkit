@@ -1,0 +1,32 @@
+<Project>
+
+  <!--
+    世纪战略数据编辑器（TgsEdit）公共构建属性，作用于 editor\ 下所有工程。
+
+    参考水浒编辑器（ShuiHu-Win11-Layer\editor\Directory.Build.props）：
+    - 目标框架 net48：Win10 1903+ / Win11 自带 .NET Framework 4.8，用户零安装；
+    - 唯一包依赖是编译期参考程序集 Microsoft.NETFramework.ReferenceAssemblies；
+    - 源文件一律 UTF-8（无 BOM 也可），显式 CodePage 65001 避免被按 ANSI 读。
+  -->
+  <PropertyGroup>
+    <TargetFramework>net48</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <CodePage>65001</CodePage>
+    <Deterministic>true</Deterministic>
+    <DebugType>portable</DebugType>
+    <WarningLevel>4</WarningLevel>
+    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <AutoGenerateBindingRedirects>true</AutoGenerateBindingRedirects>
+    <Company>TGS Toolkit</Company>
+    <Product>TgsEdit</Product>
+    <Version>2.0</Version>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+  </ItemGroup>
+
+</Project>

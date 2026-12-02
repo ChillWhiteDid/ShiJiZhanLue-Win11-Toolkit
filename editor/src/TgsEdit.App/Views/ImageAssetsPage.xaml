@@ -1,0 +1,228 @@
+<views:PageBase x:Class="TgsEdit.App.Views.ImageAssetsPage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:views="clr-namespace:TgsEdit.App.Views"
+             xmlns:c="clr-namespace:TgsEdit.App.Controls"
+             TextOptions.TextFormattingMode="Display">
+  <Grid>
+    <Grid.ColumnDefinitions>
+      <ColumnDefinition Width="*" />
+      <ColumnDefinition Width="420" />
+    </Grid.ColumnDefinitions>
+
+    <Grid Grid.Column="0" Margin="12">
+      <Grid.RowDefinitions>
+        <RowDefinition Height="Auto" />
+        <RowDefinition Height="Auto" />
+        <RowDefinition Height="*" />
+      </Grid.RowDefinitions>
+
+      <Grid Grid.Row="0" Margin="0,0,0,12">
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="*" />
+          <ColumnDefinition Width="Auto" />
+        </Grid.ColumnDefinitions>
+        <StackPanel Grid.Column="0">
+          <StackPanel Orientation="Horizontal">
+            <TextBlock Text="IMAGES" Style="{StaticResource Text.Mono}" FontSize="11"
+                       Foreground="{StaticResource Brush.Text3}" VerticalAlignment="Center" Margin="0,0,8,0" />
+            <TextBlock Text="图像资源" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" />
+            <Border Style="{StaticResource Chip.Plain}" Margin="10,0,0,0">
+              <TextBlock Text="只读" FontSize="11" Foreground="{StaticResource Brush.Text3}" />
+            </Border>
+          </StackPanel>
+          <TextBlock x:Name="PageSub" Style="{StaticResource Text.PageSub}" Margin="0,4,0,0" />
+        </StackPanel>
+        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Bottom">
+          <Button Style="{StaticResource Button.Ghost}" Height="28" Padding="10,0" IsEnabled="False"
+                  ToolTip="只读边界：本编辑器不写游戏目录之外的新文件">
+            <StackPanel Orientation="Horizontal">
+              <c:IconPresenter Width="14" Height="14" Data="{StaticResource Icon.i-image}"
+                               Stroke="{StaticResource Brush.Text3}" />
+              <TextBlock Text="导出所选为 PNG" Margin="6,0,0,0" FontSize="12"
+                         Foreground="{StaticResource Brush.Text3}" />
+            </StackPanel>
+          </Button>
+          <Button Style="{StaticResource Button.Ghost}" Height="28" Padding="10,0" Margin="8,0,0,0"
+                  Click="FindUnreferenced_Click">
+            <StackPanel Orientation="Horizontal">
+              <c:IconPresenter Width="14" Height="14" Data="{StaticResource Icon.i-search}"
+                               Stroke="{StaticResource Brush.Text3}" />
+              <TextBlock Text="查找未检出引用…" Margin="6,0,0,0" FontSize="12"
+                         Foreground="{StaticResource Brush.Text3}" />
+            </StackPanel>
+          </Button>
+        </StackPanel>
+      </Grid>
+
+      <Grid Grid.Row="1" Margin="0,0,0,12">
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="Auto" />
+          <ColumnDefinition Width="*" />
+          <ColumnDefinition Width="Auto" />
+        </Grid.ColumnDefinitions>
+        <Border Grid.Column="0" Style="{StaticResource SegGroup}" Height="28">
+          <StackPanel Orientation="Horizontal">
+            <RadioButton x:Name="TabPak" Style="{StaticResource SegItem}" IsChecked="True"
+                         Click="Tab_Click" Tag="pak" Content="界面图集" />
+            <RadioButton x:Name="TabPa1" Style="{StaticResource SegItem}"
+                         Click="Tab_Click" Tag="pa1" Content="单位与地形" />
+          </StackPanel>
+        </Border>
+        <TextBlock Grid.Column="2" x:Name="DecodeLabel" Style="{StaticResource Text.Hint}"
+                   VerticalAlignment="Center" />
+      </Grid>
+
+      <Border Grid.Row="2" Style="{StaticResource Panel}">
+        <Grid>
+          <Grid.RowDefinitions>
+            <RowDefinition Height="44" />
+            <RowDefinition Height="*" />
+          </Grid.RowDefinitions>
+          <Border Grid.Row="0" BorderBrush="{StaticResource Brush.LineSoft}" BorderThickness="0,0,0,1">
+            <Grid Margin="12,0">
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+              </Grid.ColumnDefinitions>
+              <Border Grid.Column="0" Background="{StaticResource Brush.Surface3}"
+                      BorderBrush="{StaticResource Brush.Line}" BorderThickness="1"
+                      CornerRadius="{StaticResource Radius.2}" Height="28" Padding="9,0"
+                      VerticalAlignment="Center" MaxWidth="360" HorizontalAlignment="Left">
+                <Grid VerticalAlignment="Center">
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                  </Grid.ColumnDefinitions>
+                  <c:IconPresenter Grid.Column="0" Width="14" Height="14" Data="{StaticResource Icon.i-search}"
+                                   Stroke="{StaticResource Brush.Text3}" VerticalAlignment="Center" />
+                  <TextBox Grid.Column="1" x:Name="SearchBox" Style="{StaticResource Input.Text}"
+                           BorderThickness="0" Background="Transparent" Height="26" Padding="7,0"
+                           FontSize="13" VerticalContentAlignment="Center" TextChanged="SearchBox_TextChanged" />
+                  <TextBlock Grid.Column="1" x:Name="SearchPlaceholder" Margin="7,0,0,0"
+                             Text="搜索文件 / 成员名…" FontSize="13" Foreground="{StaticResource Brush.Text3}"
+                             VerticalAlignment="Center" IsHitTestVisible="False" />
+                </Grid>
+              </Border>
+              <Border Grid.Column="1" Style="{StaticResource SegGroup}" Height="28" Margin="10,0,0,0">
+                <StackPanel Orientation="Horizontal">
+                  <RadioButton x:Name="BppAll" Style="{StaticResource SegItem}" IsChecked="True"
+                               Click="Bpp_Click" Tag="all" Content="全部" />
+                  <RadioButton x:Name="Bpp16" Style="{StaticResource SegItem}" Click="Bpp_Click"
+                               Tag="16" Content="16bpp" />
+                  <RadioButton x:Name="Bpp8" Style="{StaticResource SegItem}" Click="Bpp_Click"
+                               Tag="8" Content="8bpp" />
+                </StackPanel>
+              </Border>
+              <Button Grid.Column="2" Style="{StaticResource Button.Ghost}" Height="28" Padding="8,0"
+                      Margin="10,0,0,0" Click="Sort_Click">
+                <TextBlock x:Name="SortText" Text="按大小排序" FontSize="12"
+                           Foreground="{StaticResource Brush.Text3}" />
+              </Button>
+            </Grid>
+          </Border>
+
+          <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto"
+                        HorizontalScrollBarVisibility="Disabled">
+            <StackPanel>
+              <StackPanel x:Name="TableHeader" />
+              <Border Height="1" Background="{StaticResource Brush.LineSoft}" />
+              <StackPanel x:Name="RowsPanel" />
+            </StackPanel>
+          </ScrollViewer>
+        </Grid>
+      </Border>
+    </Grid>
+
+    <!-- 检查器 -->
+    <Border Grid.Column="1" Background="{StaticResource Brush.Surface}"
+            BorderBrush="{StaticResource Brush.LineSoft}" BorderThickness="1,0,0,0">
+      <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                    Padding="12">
+        <StackPanel>
+          <Grid Margin="2,2,2,0">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="30" />
+              <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <Border Grid.Column="0" Width="30" Height="30" CornerRadius="5" VerticalAlignment="Top"
+                    Background="{StaticResource Brush.InspBlueBg}"
+                    BorderBrush="{StaticResource Brush.InspBlueBorder}" BorderThickness="1">
+              <c:IconPresenter Width="16" Height="16" Data="{StaticResource Icon.i-pak}"
+                               Stroke="{StaticResource Brush.InspBlueInk}"
+                               HorizontalAlignment="Center" VerticalAlignment="Center" />
+            </Border>
+            <StackPanel Grid.Column="1" Margin="10,0,0,0">
+              <TextBlock x:Name="InspTitle" Text="资源" FontSize="16" FontWeight="SemiBold" />
+              <TextBlock x:Name="InspSub" FontSize="12" Foreground="{StaticResource Brush.Text3}"
+                         Margin="0,2,0,0" Text="—" />
+            </StackPanel>
+          </Grid>
+
+          <Border Style="{StaticResource Card}" Margin="0,12,0,12">
+            <StackPanel>
+              <Border Style="{StaticResource CardHead}">
+                <DockPanel>
+                  <TextBlock Text="资源预览" Style="{StaticResource Text.CardHead}" />
+                  <TextBlock x:Name="PreviewHint" Style="{StaticResource Text.Faint}" FontSize="12"
+                             HorizontalAlignment="Right" VerticalAlignment="Center" Text="解码后" />
+                </DockPanel>
+              </Border>
+              <StackPanel Margin="12">
+                <Border x:Name="PreviewHost" Height="180" CornerRadius="{StaticResource Radius.2}"
+                        Background="{StaticResource Brush.ShotBg}"
+                        BorderBrush="{StaticResource Brush.LineSoft}" BorderThickness="1"
+                        ClipToBounds="True">
+                  <Grid>
+                    <Image x:Name="PreviewImage" Stretch="Uniform" Margin="8"
+                           RenderOptions.BitmapScalingMode="NearestNeighbor" />
+                    <TextBlock x:Name="EmptyPreview" HorizontalAlignment="Center" VerticalAlignment="Center"
+                               FontSize="11" Foreground="{StaticResource Brush.Text3}" TextAlignment="Center"
+                               TextWrapping="Wrap" Text="选择一行查看预览" />
+                  </Grid>
+                </Border>
+                <Grid Margin="0,8,0,0">
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                  </Grid.ColumnDefinitions>
+                  <Button Grid.Column="0" Style="{StaticResource Button.IconSmall}" Click="PrevFrame_Click">
+                    <TextBlock Text="‹" FontSize="16" Foreground="{StaticResource Brush.Text2}" />
+                  </Button>
+                  <TextBlock Grid.Column="1" x:Name="FrameText" FontSize="11" Margin="8,0"
+                             VerticalAlignment="Center" Foreground="{StaticResource Brush.Text3}" Text="帧 —" />
+                  <Button Grid.Column="2" Style="{StaticResource Button.IconSmall}" Click="NextFrame_Click">
+                    <TextBlock Text="›" FontSize="16" Foreground="{StaticResource Brush.Text2}" />
+                  </Button>
+                </Grid>
+                <TextBlock x:Name="AssetLine" FontSize="11" FontFamily="{StaticResource Font.Mono}"
+                           Foreground="{StaticResource Brush.Text3}" Margin="0,7,0,0"
+                           TextTrimming="CharacterEllipsis" Text="—" />
+              </StackPanel>
+            </StackPanel>
+          </Border>
+
+          <Border Style="{StaticResource Card}" Margin="0,0,0,12">
+            <StackPanel>
+              <Border Style="{StaticResource CardHead}">
+                <TextBlock Text="成员信息" Style="{StaticResource Text.CardHead}" />
+              </Border>
+              <StackPanel x:Name="InfoPanel" Margin="12" />
+            </StackPanel>
+          </Border>
+
+          <Border Style="{StaticResource Card}" Margin="0,0,0,12">
+            <StackPanel>
+              <Border Style="{StaticResource CardHead}">
+                <TextBlock Text="引用" Style="{StaticResource Text.CardHead}" />
+              </Border>
+              <StackPanel x:Name="RefPanel" Margin="12" />
+            </StackPanel>
+          </Border>
+        </StackPanel>
+      </ScrollViewer>
+    </Border>
+  </Grid>
+</views:PageBase>

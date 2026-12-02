@@ -1,0 +1,458 @@
+<views:PageBase x:Class="TgsEdit.App.Views.UnitsPage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:views="clr-namespace:TgsEdit.App.Views"
+             xmlns:c="clr-namespace:TgsEdit.App.Controls"
+             TextOptions.TextFormattingMode="Display">
+  <views:PageBase.Resources>
+    <Style x:Key="StatKey" TargetType="{x:Type TextBlock}">
+      <Setter Property="FontSize" Value="11" />
+      <Setter Property="Foreground" Value="{StaticResource Brush.Text2}" />
+    </Style>
+    <Style x:Key="StatMeta" TargetType="{x:Type TextBlock}">
+      <Setter Property="FontFamily" Value="{StaticResource Font.Mono}" />
+      <Setter Property="FontSize" Value="11" />
+      <Setter Property="Foreground" Value="{StaticResource Brush.Text3}" />
+    </Style>
+  </views:PageBase.Resources>
+
+  <Grid>
+    <Grid.ColumnDefinitions>
+      <ColumnDefinition Width="280" />
+      <ColumnDefinition Width="*" />
+      <ColumnDefinition Width="420" />
+    </Grid.ColumnDefinitions>
+
+    <!-- ================= 左：单位目录 ================= -->
+    <Border Grid.Column="0" Background="{StaticResource Brush.Surface}"
+            BorderBrush="{StaticResource Brush.LineSoft}" BorderThickness="0,0,1,0">
+      <Grid>
+        <Grid.RowDefinitions>
+          <RowDefinition Height="Auto" />
+          <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <StackPanel Grid.Row="0" Margin="14,10,14,10">
+          <TextBlock Text="单位数值" FontSize="13" FontWeight="SemiBold" />
+          <TextBlock x:Name="PickSub" FontSize="11" Foreground="{StaticResource Brush.Text3}"
+                     Margin="0,3,0,0" Text="TgsUnit.ren · 18 单位 · 350 槽" />
+          <Border Background="{StaticResource Brush.Surface3}" BorderBrush="{StaticResource Brush.Line}"
+                  BorderThickness="1" CornerRadius="{StaticResource Radius.2}" Height="28"
+                  Margin="0,10,0,0" Padding="9,0">
+            <Grid VerticalAlignment="Center">
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+              </Grid.ColumnDefinitions>
+              <c:IconPresenter Grid.Column="0" Width="14" Height="14" Data="{StaticResource Icon.i-search}"
+                               Stroke="{StaticResource Brush.Text3}" VerticalAlignment="Center" />
+              <TextBox Grid.Column="1" x:Name="SearchBox" Style="{StaticResource Input.Text}"
+                       BorderThickness="0" Background="Transparent" Height="26" Padding="7,0"
+                       FontSize="13" VerticalContentAlignment="Center" TextChanged="SearchBox_TextChanged" />
+              <TextBlock Grid.Column="1" x:Name="SearchPlaceholder" Margin="7,0,0,0" Text="搜索单位…"
+                         FontSize="13" Foreground="{StaticResource Brush.Text3}"
+                         VerticalAlignment="Center" IsHitTestVisible="False" />
+            </Grid>
+          </Border>
+        </StackPanel>
+
+        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto"
+                      HorizontalScrollBarVisibility="Disabled">
+          <StackPanel x:Name="PickList" Margin="6,0,6,8" />
+        </ScrollViewer>
+      </Grid>
+    </Border>
+
+    <!-- ================= 中：单位数值 ================= -->
+    <Grid Grid.Column="1" Margin="12">
+      <Grid.RowDefinitions>
+        <RowDefinition Height="Auto" />
+        <RowDefinition Height="Auto" />
+        <RowDefinition Height="Auto" />
+        <RowDefinition Height="*" />
+      </Grid.RowDefinitions>
+
+      <StackPanel Grid.Row="0" Margin="0,0,0,12">
+        <StackPanel Orientation="Horizontal">
+          <TextBlock Text="UNIT" Style="{StaticResource Text.Mono}" FontSize="11"
+                     Foreground="{StaticResource Brush.Text3}" VerticalAlignment="Center" Margin="0,0,8,0" />
+          <TextBlock x:Name="UnitName" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center"
+                     Text="单位" />
+          <Border x:Name="UnitChip" Style="{StaticResource Chip.Trace}" Margin="10,0,0,0">
+            <TextBlock x:Name="UnitChipText" Style="{StaticResource Text.Chip}"
+                       Foreground="{StaticResource Brush.TraceInk}" />
+          </Border>
+        </StackPanel>
+        <TextBlock x:Name="UnitSub" Style="{StaticResource Text.PageSub}" Margin="0,4,0,0" />
+      </StackPanel>
+
+      <Grid Grid.Row="1" Margin="0,0,0,12">
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="*" />
+          <ColumnDefinition Width="Auto" />
+        </Grid.ColumnDefinitions>
+        <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+          <c:IconPresenter Width="13" Height="13" Data="{StaticResource Icon.i-info}"
+                           Stroke="{StaticResource Brush.Text3}" VerticalAlignment="Center" />
+          <TextBlock Margin="7,0,0,0" FontSize="12" Foreground="{StaticResource Brush.Text2}"
+                     VerticalAlignment="Center" TextTrimming="CharacterEllipsis">
+            <Run Text="写入前会自动备份" FontWeight="SemiBold" Foreground="{StaticResource Brush.Text}" /><Run Text="，备份放在游戏根目录的 " /><Run Text="backup\" FontFamily="{StaticResource Font.Mono}" Foreground="{StaticResource Brush.PrimarySoftInk}" /><Run Text=" 文件夹里" />
+          </TextBlock>
+        </StackPanel>
+        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+          <TextBlock x:Name="DirtyText" FontSize="12" Foreground="{StaticResource Brush.Text2}"
+                     VerticalAlignment="Center" Margin="0,0,10,0" />
+          <Button x:Name="WriteButton" Style="{StaticResource Button.Primary}" Padding="12,0" Click="Write_Click">
+            <StackPanel Orientation="Horizontal">
+              <c:IconPresenter Width="14" Height="14" Data="{StaticResource Icon.i-check-circle}"
+                               Stroke="{StaticResource Brush.PrimaryInk}" />
+              <TextBlock Text="写入 .ren…" Margin="6,0,0,0" Foreground="{StaticResource Brush.PrimaryInk}" />
+            </StackPanel>
+          </Button>
+          <Button x:Name="RevertButton" Style="{StaticResource Button.Base}" Padding="10,0" Margin="8,0,0,0"
+                  Click="Revert_Click">
+            <StackPanel Orientation="Horizontal">
+              <c:IconPresenter Width="14" Height="14" Data="{StaticResource Icon.i-history}"
+                               Stroke="{StaticResource Brush.Text}" />
+              <TextBlock Text="恢复" Margin="6,0,0,0" />
+            </StackPanel>
+          </Button>
+          <Button x:Name="ReloadButton" Style="{StaticResource Button.Base}" Padding="10,0" Margin="8,0,0,0"
+                  Click="Reload_Click">
+            <StackPanel Orientation="Horizontal">
+              <c:IconPresenter Width="14" Height="14" Data="{StaticResource Icon.i-refresh}"
+                               Stroke="{StaticResource Brush.Text}" />
+              <TextBlock Text="重载" Margin="6,0,0,0" />
+            </StackPanel>
+          </Button>
+        </StackPanel>
+      </Grid>
+
+      <Grid Grid.Row="2" Margin="0,0,0,12">
+        <Grid.RowDefinitions>
+          <RowDefinition Height="Auto" />
+          <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+        <Grid Grid.Row="0">
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="Auto" />
+            <ColumnDefinition Width="*" />
+            <ColumnDefinition Width="Auto" />
+          </Grid.ColumnDefinitions>
+          <Border Grid.Column="0" Style="{StaticResource SegGroup}" Height="28">
+            <StackPanel x:Name="LevelSeg" Orientation="Horizontal" />
+          </Border>
+          <TextBlock Grid.Column="2" VerticalAlignment="Center" FontSize="12"
+                     Foreground="{StaticResource Brush.Text3}">
+            <Run Text="槽偏移 " /><Run x:Name="SlotOffsetRun" Text="—" FontFamily="{StaticResource Font.Mono}"
+                                        Foreground="{StaticResource Brush.Text2}" />
+          </TextBlock>
+        </Grid>
+        <Grid Grid.Row="1" Margin="0,8,0,0">
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="Auto" />
+            <ColumnDefinition Width="*" />
+            <ColumnDefinition Width="Auto" />
+          </Grid.ColumnDefinitions>
+          <TextBlock Grid.Column="0" Text="变体" FontSize="11" VerticalAlignment="Center"
+                     Foreground="{StaticResource Brush.Text3}" Margin="0,0,7,0" />
+          <Border Grid.Column="1" Style="{StaticResource SegGroup}" Height="26" HorizontalAlignment="Left">
+            <StackPanel x:Name="VariantSeg" Orientation="Horizontal" />
+          </Border>
+          <TextBlock Grid.Column="2" FontSize="11" VerticalAlignment="Center"
+                     Foreground="{StaticResource Brush.Text3}" Text="列 5–7 游戏不读" />
+        </Grid>
+      </Grid>
+
+      <ScrollViewer Grid.Row="3" VerticalScrollBarVisibility="Auto"
+                    HorizontalScrollBarVisibility="Disabled">
+        <StackPanel>
+          <!-- 基础属性 -->
+          <Border Style="{StaticResource Panel}" Margin="0,0,0,12">
+            <Grid>
+              <Grid.RowDefinitions>
+                <RowDefinition Height="38" />
+                <RowDefinition Height="Auto" />
+              </Grid.RowDefinitions>
+              <Border Grid.Row="0" Style="{StaticResource PanelHead}">
+                <Grid>
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                  </Grid.ColumnDefinitions>
+                  <StackPanel Grid.Column="0" Orientation="Horizontal">
+                    <TextBlock Text="基础属性" Style="{StaticResource Text.PanelTitle}" />
+                    <TextBlock Text="槽 +0x20 – +0x60" Style="{StaticResource Text.PanelMeta}" Margin="8,0,0,0" />
+                  </StackPanel>
+                  <TextBlock Grid.Column="2" Text="游戏面板直接读取这三项" Style="{StaticResource Text.Hint}" />
+                </Grid>
+              </Border>
+              <StackPanel Grid.Row="1" Margin="12">
+                <UniformGrid x:Name="StatsPanel" Columns="3" />
+                <Border Height="1" Background="{StaticResource Brush.LineSoft}" Margin="0,8,0,8" />
+                <Grid>
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="13" />
+                    <ColumnDefinition Width="*" />
+                  </Grid.ColumnDefinitions>
+                  <c:IconPresenter Grid.Column="0" Width="13" Height="13" VerticalAlignment="Top"
+                                   Margin="0,2,0,0" Data="{StaticResource Icon.i-info}"
+                                   Stroke="{StaticResource Brush.Text3}" />
+                  <TextBlock Grid.Column="1" Margin="8,0,0,0" FontSize="11" LineHeight="18"
+                             Foreground="{StaticResource Brush.Text3}" TextWrapping="Wrap"
+                             Text="这三项是上限；关卡里的当前值由 .mis 单位表覆盖（移动/开火会减少）。" />
+                </Grid>
+              </StackPanel>
+            </Grid>
+          </Border>
+
+          <!-- 攻防 -->
+          <Border Style="{StaticResource Panel}" Margin="0,0,0,12">
+            <Grid>
+              <Grid.RowDefinitions>
+                <RowDefinition Height="38" />
+                <RowDefinition Height="Auto" />
+              </Grid.RowDefinitions>
+              <Border Grid.Row="0" Style="{StaticResource PanelHead}">
+                <Grid>
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                  </Grid.ColumnDefinitions>
+                  <StackPanel Grid.Column="0" Orientation="Horizontal">
+                    <TextBlock Text="攻防" Style="{StaticResource Text.PanelTitle}" />
+                    <TextBlock Text="+0x80 攻击 / +0x94 防御" Style="{StaticResource Text.PanelMeta}" Margin="8,0,0,0" />
+                  </StackPanel>
+                  <TextBlock Grid.Column="2" Text="按目标域索引，空 = 打不到" Style="{StaticResource Text.Hint}" />
+                </Grid>
+              </Border>
+              <StackPanel Grid.Row="1" Margin="12">
+                <UniformGrid x:Name="DamageGrid" Columns="6" />
+              </StackPanel>
+            </Grid>
+          </Border>
+
+          <!-- 地形移动消耗 -->
+          <Border Style="{StaticResource Panel}" Margin="0,0,0,12">
+            <Grid>
+              <Grid.RowDefinitions>
+                <RowDefinition Height="38" />
+                <RowDefinition Height="Auto" />
+              </Grid.RowDefinitions>
+              <Border Grid.Row="0" Style="{StaticResource PanelHead}">
+                <Grid>
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                  </Grid.ColumnDefinitions>
+                  <StackPanel Grid.Column="0" Orientation="Horizontal">
+                    <TextBlock Text="地形移动消耗" Style="{StaticResource Text.PanelTitle}" />
+                    <TextBlock Text="+0xA8 – +0xD7 · 12 × i32" Style="{StaticResource Text.PanelMeta}" Margin="8,0,0,0" />
+                  </StackPanel>
+                  <TextBlock Grid.Column="2" Text="-1 = 不可通行" Style="{StaticResource Text.Hint}" />
+                </Grid>
+              </Border>
+              <StackPanel Grid.Row="1" x:Name="TerrainPanel" Margin="12,12,30,12" />
+            </Grid>
+          </Border>
+        </StackPanel>
+      </ScrollViewer>
+    </Grid>
+
+    <!-- ================= 右：检查器 ================= -->
+    <Border Grid.Column="2" Background="{StaticResource Brush.Surface}"
+            BorderBrush="{StaticResource Brush.LineSoft}" BorderThickness="1,0,0,0">
+      <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                    Padding="12">
+        <StackPanel>
+          <Grid Margin="2,2,2,0">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="30" />
+              <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <Border Grid.Column="0" Width="30" Height="30" CornerRadius="5" VerticalAlignment="Top"
+                    Background="{StaticResource Brush.InspPurpleBg}"
+                    BorderBrush="{StaticResource Brush.InspPurpleBorder}" BorderThickness="1">
+              <c:IconPresenter Width="16" Height="16" Data="{StaticResource Icon.i-image}"
+                               Stroke="{StaticResource Brush.InspPurpleInk}"
+                               HorizontalAlignment="Center" VerticalAlignment="Center" />
+            </Border>
+            <StackPanel Grid.Column="1" Margin="10,0,0,0">
+              <TextBlock Text="外观与标志" FontSize="16" FontWeight="SemiBold" />
+              <TextBlock x:Name="InspSub" FontSize="12" Foreground="{StaticResource Brush.Text3}"
+                         Margin="0,2,0,0" Text="—" />
+            </StackPanel>
+          </Grid>
+
+          <!-- 游戏内图像 -->
+          <Border Style="{StaticResource Card}" Margin="0,12,0,12">
+            <StackPanel>
+              <Border Style="{StaticResource CardHead}">
+                <DockPanel>
+                  <TextBlock Text="游戏内图像" Style="{StaticResource Text.CardHead}" />
+                  <TextBlock Text="取自槽 +0x174 / +0x278" Style="{StaticResource Text.Faint}" FontSize="12"
+                             HorizontalAlignment="Right" VerticalAlignment="Center" />
+                </DockPanel>
+              </Border>
+              <StackPanel Margin="12">
+                <Border x:Name="ShotHost" Height="116" CornerRadius="{StaticResource Radius.2}"
+                        Background="{StaticResource Brush.ShotMap}"
+                        BorderBrush="{StaticResource Brush.LineSoft}" BorderThickness="1"
+                        ClipToBounds="True">
+                  <Grid>
+                    <Image x:Name="PreviewImage" Width="112" Height="112" Stretch="Uniform"
+                           RenderOptions.BitmapScalingMode="NearestNeighbor"
+                           HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    <TextBlock x:Name="EmptyShot" HorizontalAlignment="Center" VerticalAlignment="Center"
+                               FontSize="11" Foreground="#FFDFE3E8" TextAlignment="Center"
+                               TextWrapping="Wrap" Visibility="Collapsed"
+                               Text="空槽（未解锁组合）" />
+                    <Border HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="7,0,0,6"
+                            Background="#CC0A0B0D" BorderBrush="{StaticResource Brush.LineSoft}"
+                            BorderThickness="1" CornerRadius="3" Padding="6,2">
+                      <TextBlock x:Name="ShotTag" FontSize="11" Foreground="#FFDFE3E8" Text="—" />
+                    </Border>
+                  </Grid>
+                </Border>
+
+                <Grid Margin="0,8,0,0">
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                  </Grid.ColumnDefinitions>
+                  <Border Grid.Column="0" Style="{StaticResource SegGroup}" Height="26"
+                          IsEnabled="False" ToolTip="动作→帧映射需要 MAN.LIB 解析（后续阶段）">
+                    <StackPanel Orientation="Horizontal">
+                      <RadioButton Style="{StaticResource SegItem}" Content="待机" />
+                      <RadioButton Style="{StaticResource SegItem}" Content="移动" IsChecked="True" />
+                      <RadioButton Style="{StaticResource SegItem}" Content="攻击" />
+                    </StackPanel>
+                  </Border>
+                  <Border Grid.Column="1" Style="{StaticResource SegGroup}" Height="26" Margin="6,0,0,0"
+                          IsEnabled="False" ToolTip="朝向→帧映射需要 MAN.LIB 解析（后续阶段）">
+                    <StackPanel Orientation="Horizontal">
+                      <RadioButton Style="{StaticResource SegItem}" Content="↑" />
+                      <RadioButton Style="{StaticResource SegItem}" Content="→" />
+                      <RadioButton Style="{StaticResource SegItem}" Content="↓" IsChecked="True" />
+                      <RadioButton Style="{StaticResource SegItem}" Content="←" />
+                    </StackPanel>
+                  </Border>
+                  <Border Grid.Column="2" Style="{StaticResource SegGroup}" Height="26" Margin="6,0,0,0"
+                          HorizontalAlignment="Center">
+                    <StackPanel Orientation="Horizontal">
+                      <RadioButton x:Name="BgMap" Style="{StaticResource SegItem}" Content="地图"
+                                   IsChecked="True" Click="Bg_Click" Tag="map" />
+                      <RadioButton x:Name="BgPanel" Style="{StaticResource SegItem}" Content="面板"
+                                   Click="Bg_Click" Tag="panel" />
+                    </StackPanel>
+                  </Border>
+                  <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button Style="{StaticResource Button.IconSmall}" Click="PrevFrame_Click" ToolTip="上一帧">
+                      <TextBlock Text="‹" FontSize="16" Foreground="{StaticResource Brush.Text2}" />
+                    </Button>
+                    <Button Style="{StaticResource Button.IconSmall}" Click="NextFrame_Click" ToolTip="下一帧"
+                            Margin="4,0,0,0">
+                      <TextBlock Text="›" FontSize="16" Foreground="{StaticResource Brush.Text2}" />
+                    </Button>
+                  </StackPanel>
+                </Grid>
+
+                <Grid Margin="0,7,0,0">
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                  </Grid.ColumnDefinitions>
+                  <TextBlock Grid.Column="0" FontSize="11" Foreground="{StaticResource Brush.Text3}">
+                    <Run Text="帧 " /><Run x:Name="FrameRun" Text="—" Foreground="{StaticResource Brush.Text2}" />
+                  </TextBlock>
+                  <TextBlock Grid.Column="1" x:Name="AssetText" FontSize="11" TextAlignment="Right"
+                             FontFamily="{StaticResource Font.Mono}" Foreground="{StaticResource Brush.Text3}"
+                             TextTrimming="CharacterEllipsis" Text="—" />
+                </Grid>
+
+                <Grid Margin="0,9,0,0">
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="13" />
+                    <ColumnDefinition Width="*" />
+                  </Grid.ColumnDefinitions>
+                  <c:IconPresenter Grid.Column="0" Width="13" Height="13" VerticalAlignment="Top"
+                                   Margin="0,2,0,0" Data="{StaticResource Icon.i-info}"
+                                   Stroke="{StaticResource Brush.Text3}" />
+                  <TextBlock Grid.Column="1" Margin="8,0,0,0" FontSize="11" LineHeight="18"
+                             Foreground="{StaticResource Brush.Text3}" TextWrapping="Wrap">
+                    槽里存模板 <Run x:Name="PicPathRun" FontFamily="{StaticResource Font.Mono}" Text="—" /><Run Text="，进游戏时改写成 " /><Run Text=".pa1" FontFamily="{StaticResource Font.Mono}" /><Run Text=" 到 data1.mfm 取帧。" />
+                  </TextBlock>
+                </Grid>
+              </StackPanel>
+            </StackPanel>
+          </Border>
+
+          <!-- 子类型与范围值 -->
+          <Border Style="{StaticResource Card}" Margin="0,0,0,12">
+            <StackPanel>
+              <Border Style="{StaticResource CardHead}">
+                <DockPanel>
+                  <TextBlock Text="子类型与范围值" Style="{StaticResource Text.CardHead}" />
+                  <TextBlock Text="+0x2C · +0x6C / +0x70 / +0x74" Style="{StaticResource Text.Faint}"
+                             FontSize="12" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                </DockPanel>
+              </Border>
+              <StackPanel x:Name="FlagsPanel" Margin="12" />
+            </StackPanel>
+          </Border>
+
+          <!-- 写入前检查 -->
+          <Border Style="{StaticResource Card}" Margin="0,0,0,12">
+            <StackPanel>
+              <Border Style="{StaticResource CardHead}">
+                <TextBlock Text="写入前检查" Style="{StaticResource Text.CardHead}" />
+              </Border>
+              <StackPanel Margin="12">
+                <Grid Margin="0,0,0,8">
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="13" />
+                    <ColumnDefinition Width="*" />
+                  </Grid.ColumnDefinitions>
+                  <c:IconPresenter Grid.Column="0" Width="13" Height="13" VerticalAlignment="Center"
+                                   Data="{StaticResource Icon.i-check-circle}" Stroke="{StaticResource Brush.Ok}" />
+                  <TextBlock Grid.Column="1" Margin="8,0,0,0" FontSize="12"
+                             Foreground="{StaticResource Brush.Text2}" TextWrapping="Wrap"
+                             Text="写盘前会自动备份到 backup\；失败不改原文件。" />
+                </Grid>
+                <Grid Margin="0,0,0,8">
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="13" />
+                    <ColumnDefinition Width="*" />
+                  </Grid.ColumnDefinitions>
+                  <c:IconPresenter Grid.Column="0" Width="13" Height="13" VerticalAlignment="Top"
+                                   Margin="0,2,0,0" Data="{StaticResource Icon.i-warn}"
+                                   Stroke="{StaticResource Brush.Warn}" />
+                  <TextBlock Grid.Column="1" Margin="8,0,0,0" FontSize="12"
+                             Foreground="{StaticResource Brush.Text2}" TextWrapping="Wrap"
+                             Text="改兵力/机动等上限后需重进关卡才生效。" />
+                </Grid>
+                <Grid>
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="13" />
+                    <ColumnDefinition Width="*" />
+                  </Grid.ColumnDefinitions>
+                  <c:IconPresenter Grid.Column="0" Width="13" Height="13" VerticalAlignment="Top"
+                                   Margin="0,2,0,0" Data="{StaticResource Icon.i-info}"
+                                   Stroke="{StaticResource Brush.Text3}" />
+                  <TextBlock Grid.Column="1" x:Name="SlotInfoText" Margin="8,0,0,0" FontSize="11"
+                             LineHeight="18" Foreground="{StaticResource Brush.Text3}" TextWrapping="Wrap"
+                             Text="—" />
+                </Grid>
+              </StackPanel>
+            </StackPanel>
+          </Border>
+        </StackPanel>
+      </ScrollViewer>
+    </Border>
+  </Grid>
+</views:PageBase>

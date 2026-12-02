@@ -1,0 +1,234 @@
+<Window x:Class="TgsEdit.App.Views.ShellWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
+        xmlns:c="clr-namespace:TgsEdit.App.Controls"
+        xmlns:infra="clr-namespace:TgsEdit.App.Infrastructure"
+        Title="世纪战略 · 数据编辑器"
+        Width="1440" Height="900" MinWidth="1280" MinHeight="800"
+        WindowStyle="None" ResizeMode="CanResize"
+        WindowStartupLocation="CenterScreen"
+        Background="{StaticResource Brush.Bg}"
+        Foreground="{StaticResource Brush.Text}"
+        FontFamily="{StaticResource Font.Ui}"
+        FontSize="{StaticResource Font.Size.Sm}"
+        UseLayoutRounding="True" SnapsToDevicePixels="True"
+        TextOptions.TextFormattingMode="Display">
+
+  <shell:WindowChrome.WindowChrome>
+    <shell:WindowChrome CaptionHeight="0" ResizeBorderThickness="6"
+                        GlassFrameThickness="0" CornerRadius="0"
+                        UseAeroCaptionButtons="False" />
+  </shell:WindowChrome.WindowChrome>
+
+  <Window.Resources>
+    <infra:IconKeyToGeometryConverter x:Key="IconGeo" />
+    <infra:StringToVisibilityConverter x:Key="StrVis" />
+    <infra:BoolToVisibilityConverter x:Key="BoolVis" />
+
+    <DataTemplate x:Key="NavGroupTemplate">
+      <Border Padding="14,14,4,6">
+        <TextBlock Text="{Binding Title}" Style="{StaticResource Text.GroupLabel}" />
+      </Border>
+    </DataTemplate>
+
+    <DataTemplate x:Key="NavItemTemplate">
+      <Button Style="{StaticResource NavItemButton}"
+              Command="{Binding DataContext.NavigateCommand,
+                                RelativeSource={RelativeSource AncestorType={x:Type ItemsControl}}}"
+              CommandParameter="{Binding}">
+        <Grid>
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="16" />
+            <ColumnDefinition Width="*" />
+            <ColumnDefinition Width="Auto" />
+          </Grid.ColumnDefinitions>
+          <c:IconPresenter Grid.Column="0" Width="16" Height="16"
+                           Data="{Binding Icon, Converter={StaticResource IconGeo}}"
+                           Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}" />
+          <TextBlock Grid.Column="1" Text="{Binding Title}" Margin="9,0,0,0"
+                     VerticalAlignment="Center"
+                     Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
+                     FontWeight="{Binding FontWeight, RelativeSource={RelativeSource AncestorType={x:Type Button}}}" />
+          <TextBlock Grid.Column="2" Text="{Binding Count}" Style="{StaticResource Text.GroupLabel}"
+                     VerticalAlignment="Center" Margin="8,0,0,0" />
+        </Grid>
+      </Button>
+    </DataTemplate>
+
+    <infra:NavTemplateSelector x:Key="NavSelector"
+                               GroupTemplate="{StaticResource NavGroupTemplate}"
+                               ItemTemplate="{StaticResource NavItemTemplate}" />
+
+    <!-- 标题栏窗口按钮 -->
+    <Style x:Key="TitleBarButton" TargetType="{x:Type Button}">
+      <Setter Property="Width" Value="46" />
+      <Setter Property="Height" Value="32" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Foreground" Value="{StaticResource Brush.Text2}" />
+      <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="{x:Type Button}">
+            <Border x:Name="bd" Background="{TemplateBinding Background}">
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="bd" Property="Background" Value="{StaticResource Brush.Surface3}" />
+                <Setter Property="Foreground" Value="{StaticResource Brush.Text}" />
+              </Trigger>
+              <Trigger Property="IsPressed" Value="True">
+                <Setter TargetName="bd" Property="Background" Value="{StaticResource Brush.Surface4}" />
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <Style x:Key="TitleBarCloseButton" TargetType="{x:Type Button}" BasedOn="{StaticResource TitleBarButton}">
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="{x:Type Button}">
+            <Border x:Name="bd" Background="{TemplateBinding Background}">
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="bd" Property="Background" Value="{StaticResource Brush.WindowCloseHover}" />
+                <Setter Property="Foreground" Value="White" />
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <Style x:Key="WindowGlyph" TargetType="{x:Type Path}">
+      <Setter Property="Stroke" Value="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}" />
+      <Setter Property="StrokeThickness" Value="1" />
+      <Setter Property="Width" Value="10" />
+      <Setter Property="Height" Value="10" />
+      <Setter Property="Stretch" Value="Uniform" />
+      <Setter Property="StrokeStartLineCap" Value="Round" />
+      <Setter Property="StrokeEndLineCap" Value="Round" />
+      <Setter Property="HorizontalAlignment" Value="Center" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+  </Window.Resources>
+
+  <Grid>
+    <Grid.RowDefinitions>
+      <RowDefinition Height="32" />
+      <RowDefinition Height="*" />
+      <RowDefinition Height="28" />
+    </Grid.RowDefinitions>
+
+    <!-- ================= 标题栏 ================= -->
+    <Border Grid.Row="0" Background="{StaticResource Brush.Bg}"
+            BorderBrush="{StaticResource Brush.LineSoft}" BorderThickness="0,0,0,1"
+            MouseLeftButtonDown="TitleBar_MouseLeftButtonDown">
+      <Grid>
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="*" />
+          <ColumnDefinition Width="138" />
+        </Grid.ColumnDefinitions>
+
+        <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,0,0">
+          <Grid Width="16" Height="16" VerticalAlignment="Center">
+            <Border Background="{StaticResource Brush.AppMark}" CornerRadius="3" />
+            <Path Data="M8 3.2 12.4 8 8 12.8 3.6 8Z" Fill="{StaticResource Brush.AppMarkInk}" />
+            <Path Data="M8 5.6 10.2 8 8 10.4 5.8 8Z" Fill="{StaticResource Brush.AppMark}" />
+          </Grid>
+          <TextBlock Margin="8,0,0,0" VerticalAlignment="Center" FontSize="13"
+                     Foreground="{StaticResource Brush.Text2}">
+            <Run Text="世纪战略" FontWeight="SemiBold" Foreground="{StaticResource Brush.Text}" /><Run Text=" · 数据编辑器" />
+          </TextBlock>
+          <TextBlock Text="/" Margin="8,0,0,0" VerticalAlignment="Center"
+                     Foreground="{StaticResource Brush.Text3}"
+                     Visibility="{Binding TitleBarSeparatorVisible, Converter={StaticResource BoolVis}}" />
+          <Ellipse Width="6" Height="6" Fill="{StaticResource Brush.Trace}" Margin="8,0,0,0"
+                   VerticalAlignment="Center"
+                   Visibility="{Binding TitleFileEdited, Converter={StaticResource BoolVis}}" />
+          <TextBlock Text="{Binding TitleBarFile}" Margin="8,0,0,0" VerticalAlignment="Center"
+                     FontSize="13" Foreground="{StaticResource Brush.Text2}"
+                     MaxWidth="420" TextTrimming="CharacterEllipsis" />
+        </StackPanel>
+
+        <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right">
+          <Button Style="{StaticResource TitleBarButton}" Click="Minimize_Click" ToolTip="最小化">
+            <Path Style="{StaticResource WindowGlyph}" Data="M0,5 H10" />
+          </Button>
+          <Button Style="{StaticResource TitleBarButton}" Click="Maximize_Click" ToolTip="最大化">
+            <Path Style="{StaticResource WindowGlyph}" Data="M0.5,0.5 H9.5 V9.5 H0.5 Z" />
+          </Button>
+          <Button Style="{StaticResource TitleBarCloseButton}" Click="Close_Click" ToolTip="关闭">
+            <Path Style="{StaticResource WindowGlyph}" Data="M0,0 L10,10 M10,0 L0,10" />
+          </Button>
+        </StackPanel>
+      </Grid>
+    </Border>
+
+    <!-- ================= 主体：左导航 + 页面 ================= -->
+    <Grid Grid.Row="1">
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="212" />
+        <ColumnDefinition Width="*" />
+      </Grid.ColumnDefinitions>
+
+      <Border Grid.Column="0" Background="{StaticResource Brush.Sidebar}"
+              BorderBrush="{StaticResource Brush.LineSoft}" BorderThickness="0,0,1,0">
+        <Grid>
+          <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+          </Grid.RowDefinitions>
+          <ItemsControl Grid.Row="0" ItemsSource="{Binding TopNav}"
+                        ItemTemplateSelector="{StaticResource NavSelector}" Margin="0,0,0,8" />
+          <ItemsControl Grid.Row="2" ItemsSource="{Binding BottomNav}"
+                        ItemTemplateSelector="{StaticResource NavSelector}" Margin="0,0,0,8" />
+        </Grid>
+      </Border>
+
+      <ContentControl Grid.Column="1" Content="{Binding CurrentPage}"
+                      HorizontalContentAlignment="Stretch"
+                      VerticalContentAlignment="Stretch"
+                      Focusable="False" />
+    </Grid>
+
+    <!-- ================= 状态栏 ================= -->
+    <Border x:Name="StatusBar" Grid.Row="2" Background="{StaticResource Brush.Bg}"
+            BorderBrush="{StaticResource Brush.LineSoft}" BorderThickness="0,1,0,0">
+      <Grid Margin="12,0">
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="Auto" />
+          <ColumnDefinition Width="*" />
+          <ColumnDefinition Width="Auto" />
+          <ColumnDefinition Width="Auto" />
+        </Grid.ColumnDefinitions>
+        <TextBlock Grid.Column="0" Text="{Binding StatusLeft}" Style="{StaticResource Text.MonoSmall}"
+                   Foreground="{StaticResource Brush.Text3}" VerticalAlignment="Center"
+                   MaxWidth="520" TextTrimming="CharacterEllipsis" />
+        <TextBlock Grid.Column="2" Text="{Binding StatusMid}" FontSize="12"
+                   Foreground="{StaticResource Brush.Text3}" VerticalAlignment="Center"
+                   Margin="16,0,0,0" TextTrimming="CharacterEllipsis" />
+        <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,0">
+          <TextBlock Text="{Binding StatusExtra}" FontSize="12"
+                     Foreground="{StaticResource Brush.Text3}" VerticalAlignment="Center"
+                     Margin="0,0,16,0"
+                     Visibility="{Binding StatusExtra, Converter={StaticResource StrVis}}" />
+          <Ellipse Width="6" Height="6" Fill="{StaticResource Brush.Ok}" VerticalAlignment="Center"
+                   Margin="0,0,6,0"
+                   Visibility="{Binding StatusDotVisible, Converter={StaticResource BoolVis}}" />
+          <TextBlock Text="{Binding StatusDotText}" FontSize="12"
+                     Foreground="{StaticResource Brush.Text3}" VerticalAlignment="Center" />
+          <TextBlock Text="{Binding StatusRight}" FontSize="12"
+                     Foreground="{StaticResource Brush.Text3}" VerticalAlignment="Center"
+                     Margin="16,0,0,0" />
+        </StackPanel>
+      </Grid>
+    </Border>
+  </Grid>
+</Window>

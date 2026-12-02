@@ -1,0 +1,174 @@
+<views:PageBase x:Class="TgsEdit.App.Views.StartPage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:views="clr-namespace:TgsEdit.App.Views"
+             xmlns:c="clr-namespace:TgsEdit.App.Controls"
+             xmlns:svc="clr-namespace:TgsEdit.App.Services"
+             xmlns:infra="clr-namespace:TgsEdit.App.Infrastructure"
+             TextOptions.TextFormattingMode="Display">
+  <views:PageBase.Resources>
+    <infra:WhenConverter x:Key="WhenConv" />
+
+    <!-- 「最近打开」整行可点：透明按钮包住行内容 -->
+    <Style x:Key="LinkRowButton" TargetType="{x:Type Button}">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="{x:Type Button}">
+            <ContentPresenter HorizontalAlignment="Stretch" VerticalAlignment="Stretch" />
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <DataTemplate x:Key="RecentItemTemplate" DataType="{x:Type svc:RecentEntry}">
+      <Button Style="{StaticResource LinkRowButton}" Tag="{Binding}" Click="RecentItem_Click">
+        <Border x:Name="row" Background="Transparent" Padding="14,10">
+          <Grid>
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="26" />
+              <ColumnDefinition Width="*" />
+              <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <Border Grid.Column="0" Width="26" Height="26" CornerRadius="5"
+                    Background="{StaticResource Brush.Surface3}"
+                    BorderBrush="{StaticResource Brush.LineSoft}" BorderThickness="1"
+                    VerticalAlignment="Center">
+              <c:IconPresenter x:Name="ico" Width="14" Height="14"
+                               Data="{StaticResource Icon.i-map}"
+                               Stroke="{StaticResource Brush.Text2}" />
+            </Border>
+            <StackPanel Grid.Column="1" Margin="11,0,0,0" VerticalAlignment="Center">
+              <TextBlock Text="{Binding Title}" FontSize="13" TextTrimming="CharacterEllipsis" />
+              <TextBlock Text="{Binding Subtitle}" FontSize="12" Margin="0,2,0,0"
+                         Foreground="{StaticResource Brush.Text2}" TextTrimming="CharacterEllipsis" />
+            </StackPanel>
+            <TextBlock Grid.Column="2" Text="{Binding OpenedAt, Converter={StaticResource WhenConv}}"
+                       FontSize="12" Foreground="{StaticResource Brush.Text2}"
+                       VerticalAlignment="Center" Margin="10,0,0,0" />
+          </Grid>
+        </Border>
+      </Button>
+      <DataTemplate.Triggers>
+        <Trigger SourceName="row" Property="IsMouseOver" Value="True">
+          <Setter TargetName="row" Property="Background" Value="{StaticResource Brush.RowHover}" />
+        </Trigger>
+        <DataTrigger Binding="{Binding Kind}" Value="tgs">
+          <Setter TargetName="ico" Property="Data" Value="{StaticResource Icon.i-save}" />
+        </DataTrigger>
+        <DataTrigger Binding="{Binding Kind}" Value="ren">
+          <Setter TargetName="ico" Property="Data" Value="{StaticResource Icon.i-units}" />
+        </DataTrigger>
+        <DataTrigger Binding="{Binding Kind}" Value="mfm">
+          <Setter TargetName="ico" Property="Data" Value="{StaticResource Icon.i-grid}" />
+        </DataTrigger>
+      </DataTemplate.Triggers>
+    </DataTemplate>
+  </views:PageBase.Resources>
+
+  <Grid Margin="24,48,32,40">
+    <Grid.ColumnDefinitions>
+      <ColumnDefinition Width="1.05*" />
+      <ColumnDefinition Width="40" />
+      <ColumnDefinition Width="0.95*" />
+    </Grid.ColumnDefinitions>
+
+    <!-- ================= 左：入口 ================= -->
+    <StackPanel Grid.Column="0" VerticalAlignment="Center" HorizontalAlignment="Stretch">
+      <TextBlock Text="选择要改的数据" FontSize="28" FontWeight="SemiBold" />
+      <TextBlock Margin="0,12,0,0" MaxWidth="640" TextWrapping="Wrap" LineHeight="22"
+                 Foreground="{StaticResource Brush.Text2}"
+                 Text="打开游戏目录后，编辑任务（.mis）、存档（.Tgs）和单位数值（.ren）。每次写入都会先备份、再原子替换并重读校验。" />
+
+      <StackPanel Orientation="Horizontal" Margin="0,26,0,0">
+        <Button x:Name="OpenFolderButton" Style="{StaticResource Button.Primary}" Height="34" Padding="16,0"
+                Click="OpenFolder_Click">
+          <StackPanel Orientation="Horizontal">
+            <c:IconPresenter Width="14" Height="14" Data="{StaticResource Icon.i-folder}"
+                             Stroke="{StaticResource Brush.PrimaryInk}" />
+            <TextBlock Text="打开游戏目录…" Margin="6,0,0,0" Foreground="{StaticResource Brush.PrimaryInk}"
+                       FontWeight="SemiBold" />
+          </StackPanel>
+        </Button>
+        <Button Style="{StaticResource Button.Base}" Height="34" Padding="16,0" Margin="10,0,0,0"
+                Click="OpenMis_Click">
+          <StackPanel Orientation="Horizontal">
+            <c:IconPresenter Width="14" Height="14" Data="{StaticResource Icon.i-map}"
+                             Stroke="{StaticResource Brush.Text}" />
+            <TextBlock Text="直接打开 .mis" Margin="6,0,0,0" />
+          </StackPanel>
+        </Button>
+        <Button Style="{StaticResource Button.Ghost}" Height="34" Padding="16,0" Margin="10,0,0,0"
+                Click="OpenTgs_Click">
+          <StackPanel Orientation="Horizontal">
+            <c:IconPresenter Width="14" Height="14" Data="{StaticResource Icon.i-save}"
+                             Stroke="{StaticResource Brush.Text2}" />
+            <TextBlock Text="打开 .Tgs" Margin="6,0,0,0" Foreground="{StaticResource Brush.Text2}" />
+          </StackPanel>
+        </Button>
+      </StackPanel>
+
+      <!-- 检测到上次目录 -->
+      <Border x:Name="DetectCard" Style="{StaticResource Panel}" Padding="12,12" Margin="0,22,0,0"
+              MaxWidth="520" HorizontalAlignment="Left" Visibility="Collapsed">
+        <Grid>
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="17" />
+            <ColumnDefinition Width="*" />
+            <ColumnDefinition Width="Auto" />
+          </Grid.ColumnDefinitions>
+          <c:IconPresenter Grid.Column="0" Width="17" Height="17" VerticalAlignment="Top" Margin="0,1,0,0"
+                           Data="{StaticResource Icon.i-check-circle}" Stroke="{StaticResource Brush.Ok}" />
+          <StackPanel Grid.Column="1" Margin="10,0,12,0">
+            <TextBlock x:Name="DetectTitle" Text="已检测到上次使用的游戏目录" FontSize="13" />
+            <TextBlock x:Name="DetectPath" FontFamily="{StaticResource Font.Mono}" FontSize="11"
+                       Foreground="{StaticResource Brush.Text2}" Margin="0,4,0,0"
+                       TextTrimming="CharacterEllipsis" />
+          </StackPanel>
+          <Button Grid.Column="2" Style="{StaticResource Button.Small}" Content="使用"
+                  VerticalAlignment="Top" Click="UseDetected_Click" />
+        </Grid>
+      </Border>
+
+      <!-- 能力标签 -->
+      <StackPanel x:Name="ChipPanel" Orientation="Horizontal" Margin="0,10,0,0" />
+    </StackPanel>
+
+    <!-- ================= 右：最近打开 ================= -->
+    <Border Grid.Column="2" Style="{StaticResource Card}" VerticalAlignment="Center">
+      <StackPanel>
+        <Border Style="{StaticResource CardHead}">
+          <Grid>
+            <TextBlock Text="最近打开" Style="{StaticResource Text.CardHead}" />
+            <Button x:Name="ClearRecentButton" Content="清空" Style="{StaticResource LinkAction}"
+                    HorizontalAlignment="Right" VerticalAlignment="Center" Click="ClearRecent_Click" />
+          </Grid>
+        </Border>
+
+        <ItemsControl x:Name="RecentList" ItemTemplate="{StaticResource RecentItemTemplate}" />
+        <TextBlock x:Name="RecentEmpty" Margin="14,18,14,18" TextWrapping="Wrap"
+                   Style="{StaticResource Text.Faint}"
+                   Text="还没有打开过文件。打开游戏目录后，最近读写的文件会出现在这里。" />
+
+        <Border BorderBrush="{StaticResource Brush.LineSoft}" BorderThickness="0,1,0,0" Padding="10,14">
+          <Grid>
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="13" />
+              <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <c:IconPresenter Grid.Column="0" Width="13" Height="13" VerticalAlignment="Top" Margin="0,2,0,0"
+                             Data="{StaticResource Icon.i-info}" Stroke="{StaticResource Brush.Text3}" />
+            <TextBlock Grid.Column="1" Margin="8,0,0,0" TextWrapping="Wrap" FontSize="12" LineHeight="19"
+                       Foreground="{StaticResource Brush.Text3}"
+                       Text="编辑器与启动脚本互不依赖：改完数据后请用游戏自己的启动方式进入，运行中改文件可能被内存数据覆盖。" />
+          </Grid>
+        </Border>
+      </StackPanel>
+    </Border>
+  </Grid>
+</views:PageBase>

@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- 数据层自检（控制台 EXE，自带极简测试运行器，不引入第三方测试框架）。 -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>TgsEdit.Tests</RootNamespace>
+    <AssemblyName>TgsEdit.Tests</AssemblyName>
+    <PlatformTarget>AnyCPU</PlatformTarget>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\TgsEdit.Core\TgsEdit.Core.csproj" />
+  </ItemGroup>
+
+</Project>

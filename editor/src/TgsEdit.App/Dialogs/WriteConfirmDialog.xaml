@@ -1,0 +1,93 @@
+<Window x:Class="TgsEdit.App.Dialogs.WriteConfirmDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:c="clr-namespace:TgsEdit.App.Controls"
+        Title="写入确认" Width="800" SizeToContent="Height" WindowStyle="None"
+        AllowsTransparency="True" Background="Transparent" ResizeMode="NoResize"
+        ShowInTaskbar="False" WindowStartupLocation="CenterOwner"
+        TextOptions.TextFormattingMode="Display" KeyDown="Window_KeyDown">
+  <Grid Background="#B3000000">
+    <Border Background="{StaticResource Brush.Surface}" BorderBrush="{StaticResource Brush.LineStrong}"
+            BorderThickness="1" CornerRadius="{StaticResource Radius.2}" Margin="40,32"
+            MaxWidth="780" HorizontalAlignment="Center" VerticalAlignment="Center">
+      <StackPanel>
+        <!-- 头部 -->
+        <Grid Margin="20,18,20,14">
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="34" />
+            <ColumnDefinition Width="*" />
+          </Grid.ColumnDefinitions>
+          <Border Grid.Column="0" Width="30" Height="30" CornerRadius="15" VerticalAlignment="Top"
+                  Background="{StaticResource Brush.InspBlueBg}" BorderBrush="{StaticResource Brush.InspBlueBorder}"
+                  BorderThickness="1">
+            <c:IconPresenter Width="16" Height="16" Data="{StaticResource Icon.i-check-circle}"
+                             Stroke="{StaticResource Brush.InspBlueInk}"
+                             HorizontalAlignment="Center" VerticalAlignment="Center" />
+          </Border>
+          <StackPanel Grid.Column="1" Margin="10,0,0,0">
+            <TextBlock x:Name="TitleText" FontSize="16" FontWeight="SemiBold" Text="写入确认" />
+            <TextBlock x:Name="SubText" FontSize="12" Foreground="{StaticResource Brush.Text2}"
+                       Margin="0,4,0,0" TextWrapping="Wrap" />
+            <TextBlock x:Name="PathText" FontSize="11" FontFamily="{StaticResource Font.Mono}"
+                       Foreground="{StaticResource Brush.Text3}" Margin="0,5,0,0"
+                       TextTrimming="CharacterEllipsis" />
+          </StackPanel>
+        </Grid>
+
+        <Border BorderBrush="{StaticResource Brush.LineSoft}" BorderThickness="0,1,0,1">
+          <StackPanel Margin="20,14,20,16">
+            <UniformGrid x:Name="SummaryGrid" Columns="4" />
+            <StackPanel x:Name="ChangesHost" Margin="0,12,0,0">
+              <TextBlock Text="改动清单" FontSize="11" Foreground="{StaticResource Brush.Text3}"
+                         Margin="0,0,0,6" />
+              <ScrollViewer MaxHeight="190" VerticalScrollBarVisibility="Auto"
+                            HorizontalScrollBarVisibility="Disabled">
+                <StackPanel x:Name="ChangesPanel" />
+              </ScrollViewer>
+            </StackPanel>
+
+            <Border Background="{StaticResource Brush.Surface2}" BorderBrush="{StaticResource Brush.LineSoft}"
+                    BorderThickness="1" CornerRadius="{StaticResource Radius.2}" Padding="10,7"
+                    Margin="0,12,0,0">
+              <TextBlock FontSize="11" Foreground="{StaticResource Brush.Text2}"
+                         TextWrapping="Wrap" Text="备份  →  写临时文件  →  原子替换  →  重读校验  →  失败自动回滚" />
+            </Border>
+
+            <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+              <TextBlock Text="预演结果" FontSize="11" Foreground="{StaticResource Brush.Text3}"
+                         VerticalAlignment="Center" Margin="0,0,8,0" />
+              <Border Style="{StaticResource Chip.Ok}" Height="18" Margin="0,0,6,0">
+                <TextBlock x:Name="DryRunChip" FontSize="11" Foreground="{StaticResource Brush.OkInk}" Text="0 处越界" />
+              </Border>
+              <TextBlock x:Name="DryRunText" FontSize="11" Foreground="{StaticResource Brush.Text3}"
+                         VerticalAlignment="Center" />
+            </StackPanel>
+
+            <StackPanel Margin="0,10,0,0">
+              <CheckBox x:Name="OptSyncSave" Style="{StaticResource Check}" IsChecked="False" IsEnabled="False"
+                        Content="同时覆盖同名存档里的城市记录（跨文件写入尚未开放）" />
+              <CheckBox x:Name="OptValidate" Style="{StaticResource Check}" IsChecked="True" IsEnabled="False"
+                        Margin="0,6,0,0" Content="写盘前校验字段范围（编辑时已限制；越界会中止）" />
+            </StackPanel>
+          </StackPanel>
+        </Border>
+
+        <Grid Margin="20,12,20,16">
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="*" />
+            <ColumnDefinition Width="Auto" />
+            <ColumnDefinition Width="Auto" />
+          </Grid.ColumnDefinitions>
+          <TextBlock Grid.Column="0" FontSize="11" Foreground="{StaticResource Brush.Text3}"
+                     VerticalAlignment="Center" Text="Enter 确认 · Esc 取消" />
+          <Button Grid.Column="1" Style="{StaticResource Button.Base}" Height="28" Padding="14,0"
+                  Margin="0,0,8,0" Click="Cancel_Click" Content="取消" />
+          <Button Grid.Column="2" Style="{StaticResource Button.Primary}" Height="28" Padding="16,0"
+                  Click="Ok_Click">
+            <TextBlock Text="写入" Foreground="{StaticResource Brush.PrimaryInk}" />
+          </Button>
+        </Grid>
+      </StackPanel>
+    </Border>
+  </Grid>
+</Window>

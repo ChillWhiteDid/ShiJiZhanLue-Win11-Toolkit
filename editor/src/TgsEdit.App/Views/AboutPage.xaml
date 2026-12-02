@@ -1,0 +1,103 @@
+<views:PageBase x:Class="TgsEdit.App.Views.AboutPage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:views="clr-namespace:TgsEdit.App.Views"
+             xmlns:c="clr-namespace:TgsEdit.App.Controls"
+             TextOptions.TextFormattingMode="Display">
+  <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="12">
+    <StackPanel MaxWidth="760" HorizontalAlignment="Center">
+      <Border Style="{StaticResource Panel}" Margin="0,20,0,12">
+        <StackPanel Margin="32,28,32,26">
+          <StackPanel Orientation="Horizontal">
+            <Border Width="44" Height="44" CornerRadius="8" Background="{StaticResource Brush.Primary}">
+              <c:IconPresenter Width="26" Height="26" Data="{StaticResource Icon.i-grid}"
+                               Stroke="{StaticResource Brush.PrimaryInk}" HorizontalAlignment="Center"
+                               VerticalAlignment="Center" />
+            </Border>
+            <StackPanel Margin="14,0,0,0" VerticalAlignment="Center">
+              <TextBlock Text="世纪战略 · 数据编辑器" FontSize="20" FontWeight="SemiBold" />
+              <TextBlock Text="TgsEdit — WPF / .NET Framework 4.8" FontSize="12"
+                         Foreground="{StaticResource Brush.Text3}" Margin="0,3,0,0" />
+            </StackPanel>
+          </StackPanel>
+
+          <Border Height="1" Background="{StaticResource Brush.LineSoft}" Margin="0,20,0,16" />
+
+          <TextBlock Text="用途" FontSize="11" Foreground="{StaticResource Brush.Text3}" />
+          <TextBlock Margin="0,5,0,0" FontSize="13" LineHeight="21" TextWrapping="Wrap"
+                     Foreground="{StaticResource Brush.Text2}"
+                     Text="打开《世纪战略》游戏目录，编辑任务关卡（.mis）、存档（.Tgs）与单位数值（.ren），并浏览 data1.mfm 与图像资源。所有写入都先备份、再原子替换、最后重读校验。" />
+
+          <TextBlock Text="数据格式（真实样本验证）" FontSize="11" Foreground="{StaticResource Brush.Text3}"
+                     Margin="0,18,0,0" />
+          <UniformGrid Columns="3" Margin="0,8,0,0">
+            <Border Style="{StaticResource OvCard}" Margin="0,0,8,0">
+              <StackPanel>
+                <TextBlock Text=".mis 任务关卡" FontSize="11" Foreground="{StaticResource Brush.Text3}" />
+                <TextBlock Text="23 / 23" FontSize="16" FontWeight="SemiBold" Margin="0,3,0,0" />
+              </StackPanel>
+            </Border>
+            <Border Style="{StaticResource OvCard}" Margin="0,0,8,0">
+              <StackPanel>
+                <TextBlock Text=".Tgs 存档" FontSize="11" Foreground="{StaticResource Brush.Text3}" />
+                <TextBlock Text="4 / 4" FontSize="16" FontWeight="SemiBold" Margin="0,3,0,0" />
+              </StackPanel>
+            </Border>
+            <Border Style="{StaticResource OvCard}">
+              <StackPanel>
+                <TextBlock Text=".ren 单位数值" FontSize="11" Foreground="{StaticResource Brush.Text3}" />
+                <TextBlock Text="18 单位 / 350 槽" FontSize="16" FontWeight="SemiBold" Margin="0,3,0,0" />
+              </StackPanel>
+            </Border>
+            <Border Style="{StaticResource OvCard}" Margin="0,8,8,0">
+              <StackPanel>
+                <TextBlock Text="PAKB .pa1" FontSize="11" Foreground="{StaticResource Brush.Text3}" />
+                <TextBlock Text="580 / 580" FontSize="16" FontWeight="SemiBold" Margin="0,3,0,0" />
+              </StackPanel>
+            </Border>
+            <Border Style="{StaticResource OvCard}" Margin="0,8,8,0">
+              <StackPanel>
+                <TextBlock Text=".pak（RLE→BMP）" FontSize="11" Foreground="{StaticResource Brush.Text3}" />
+                <TextBlock Text="76 / 76" FontSize="16" FontWeight="SemiBold" Margin="0,3,0,0" />
+              </StackPanel>
+            </Border>
+            <Border Style="{StaticResource OvCard}" Margin="0,8,0,0">
+              <StackPanel>
+                <TextBlock Text="data1.mfm" FontSize="11" Foreground="{StaticResource Brush.Text3}" />
+                <TextBlock Text="658 成员" FontSize="16" FontWeight="SemiBold" Margin="0,3,0,0" />
+              </StackPanel>
+            </Border>
+          </UniformGrid>
+
+          <TextBlock Text="写盘边界" FontSize="11" Foreground="{StaticResource Brush.Text3}" Margin="0,18,0,0" />
+          <TextBlock Margin="0,5,0,0" FontSize="13" LineHeight="21" TextWrapping="Wrap"
+                     Foreground="{StaticResource Brush.Text2}"
+                     Text="只写 .mis / .Tgs / .ren 与 backup\；不改 Tgs.exe、ddraw.dll、启动脚本；data1.mfm 与图像资源只读浏览。" />
+
+          <TextBlock Text="设计稿" FontSize="11" Foreground="{StaticResource Brush.Text3}" Margin="0,18,0,0" />
+          <TextBlock Margin="0,5,0,0" FontSize="13" LineHeight="21" TextWrapping="Wrap"
+                     Foreground="{StaticResource Brush.Text2}"
+                     Text="doc\editor\design\shijizhanlue-editor（13 屏 HTML + tokens.css + app.css + icons.svg）；代码按设计稿实现，未移植演示脚本。" />
+
+          <TextBlock Text="版本" FontSize="11" Foreground="{StaticResource Brush.Text3}" Margin="0,18,0,0" />
+          <TextBlock Margin="0,5,0,0" FontSize="13" Foreground="{StaticResource Brush.Text2}"
+                     Text="2.0 · 阶段 1–8 完成（13 页 + 写入确认对话框）" />
+
+          <StackPanel Orientation="Horizontal" Margin="0,22,0,0">
+            <Button Style="{StaticResource Button.Primary}" Height="28" Padding="14,0" Click="Settings_Click">
+              <TextBlock Text="打开偏好设置" Foreground="{StaticResource Brush.PrimaryInk}" />
+            </Button>
+            <Button Style="{StaticResource Button.Base}" Height="28" Padding="14,0" Margin="8,0,0,0"
+                    Click="Start_Click">
+              <TextBlock Text="回到开始页" />
+            </Button>
+          </StackPanel>
+        </StackPanel>
+      </Border>
+
+      <TextBlock Text="编辑器与启动脚本互不依赖：改完数据后请用游戏自己的启动方式进入；运行中改文件可能被内存数据覆盖。"
+                 FontSize="11" TextWrapping="Wrap" TextAlignment="Center"
+                 Foreground="{StaticResource Brush.Text3}" Margin="0,0,0,20" />
+    </StackPanel>
+  </ScrollViewer>
+</views:PageBase>
