@@ -556,16 +556,41 @@ namespace TgsEdit.App
                         var missionList = MisFile.ListMissions(window.ViewModel.Game, out listError);
                         if (missionList.Count == 0)
                             throw new InvalidOperationException("游戏目录里没有可载入的 .mis：" + (listError ?? ""));
+                        // 优先挑 Mission\ 目录里的样例，顺便验证「覆盖当前关卡」按钮可用
+                        MisMissionInfo sample = missionList[0];
+                        bool sampleUnderMission = false;
+                        string smokeMissionDir = window.ViewModel.Game.MissionDir;
+                        if (!string.IsNullOrEmpty(smokeMissionDir))
+                        {
+                            string missionFull = Path.GetFullPath(smokeMissionDir)
+                                .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+                                + Path.DirectorySeparatorChar;
+                            foreach (MisMissionInfo m in missionList)
+                            {
+                                if (Path.GetFullPath(m.FilePath).StartsWith(missionFull, StringComparison.OrdinalIgnoreCase))
+                                {
+                                    sample = m;
+                                    sampleUnderMission = true;
+                                    break;
+                                }
+                            }
+                        }
                         string loadError;
-                        MisFile src = MisFile.Load(missionList[0].FilePath, out loadError);
+                        MisFile src = MisFile.Load(sample.FilePath, out loadError);
                         if (src == null) throw new InvalidOperationException("载入样例任务失败：" + loadError);
-                        var rmDialog = new Dialogs.RandomMapDialog(src, window.ViewModel.Game) { Owner = window };
+                        var rmDialog = new Dialogs.RandomMapDialog(src, window.ViewModel.Game, sample.FilePath) { Owner = window };
                         rmDialog.Show();
                         Pump();
                         rmDialog.UpdateLayout();
                         var genButton = FindByName(rmDialog, "GenerateButton") as Button;
                         if (genButton == null) throw new InvalidOperationException("找不到「生成并保存新任务」按钮");
                         if (!genButton.IsEnabled) errors.Add("随机地图对话框：默认参数下「生成并保存新任务」不可用");
+                        var overwriteButton = FindByName(rmDialog, "OverwriteButton") as Button;
+                        if (overwriteButton == null) throw new InvalidOperationException("找不到「覆盖当前关卡」按钮");
+                        if (sampleUnderMission && !overwriteButton.IsEnabled)
+                            errors.Add("随机地图对话框：Mission 目录样例下「覆盖当前关卡」不可用");
+                        if (!sampleUnderMission && overwriteButton.IsEnabled)
+                            errors.Add("随机地图对话框：非 Mission 目录样例下「覆盖当前关卡」不应可用");
                         var summary = FindByName(rmDialog, "SummaryText") as TextBlock;
                         if (summary == null || string.IsNullOrEmpty(summary.Text) || summary.Text.Contains("生成失败"))
                             errors.Add("随机地图对话框：摘要为空或生成预览失败");

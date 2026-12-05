@@ -15,8 +15,11 @@ namespace TgsEdit.App.Dialogs
     /// 随机地图对话框（随机地图生成方案 §8.2）。
     /// 字段：标题 / 文件名 / 海洋 / 我方城市 / 敌方城市 / 三段文本 / 初始兵力 / 种子；
     /// 没有：胜利条件、城市名输入、输出目录、地图尺寸。
-    /// 生成前用与最终生成完全相同的参数跑一次「预览」并显示摘要；确认后写
-    /// Mission\&lt;名&gt;.mis（已存在则拒绝，不备份、不覆盖）。
+    /// 生成前用与最终生成完全相同的参数跑一次「预览」并显示摘要。
+    /// 两种写盘方式：
+    ///   ① 「生成并保存新任务」写 Mission\&lt;名&gt;.mis（已存在则拒绝，不备份、不覆盖）；
+    ///   ② 「覆盖当前关卡」把生成结果直接写回当前打开的 Mission 关卡（标题保留、
+    ///      原文件自动备份到 backup\、重读校验通过才替换；战役目录不允许覆盖）。
     /// </summary>
     public partial class RandomMapDialog : Window
     {
@@ -33,11 +36,20 @@ namespace TgsEdit.App.Dialogs
         public string GeneratedTitle { get; private set; }
         public int GeneratedSeed { get; private set; }
 
-        public RandomMapDialog(MisFile source, GameDirectoryInfo game)
+        /// <summary>覆盖模式下被覆盖的关卡路径（非空表示走了「覆盖当前关卡」而不是新建文件）。</summary>
+        public string OverwrittenPath { get; private set; }
+
+        /// <summary>覆盖前自动备份的文件路径（没有备份时为 null）。</summary>
+        public string OverwriteBackupPath { get; private set; }
+
+        private readonly string _currentMissionPath;
+
+        public RandomMapDialog(MisFile source, GameDirectoryInfo game, string currentMissionPath = null)
         {
             InitializeComponent();
             _source = source;
             _game = game;
+            _currentMissionPath = currentMissionPath;
             _templates = RandomMapTemplates.Resolve(source);
 
             int seed = new Random().Next(1, 1000000);
@@ -72,6 +84,23 @@ namespace TgsEdit.App.Dialogs
 
             _suppress = false;
             UpdateByteCounters();
+
+            // 「覆盖当前关卡」只在当前关卡确实位于 Mission\ 目录时可用：
+            // 战役目录（Standard\）里的关卡是原版数据，不允许被随机图覆盖。
+            bool canOverwrite = false;
+            if (!string.IsNullOrEmpty(_currentMissionPath) &&
+                !string.IsNullOrEmpty(_game.MissionDir) && File.Exists(_currentMissionPath))
+            {
+                string currentFull = Path.GetFullPath(_currentMissionPath);
+                string missionFull = Path.GetFullPath(_game.MissionDir)
+                    .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+                    + Path.DirectorySeparatorChar;
+                canOverwrite = currentFull.StartsWith(missionFull, StringComparison.OrdinalIgnoreCase);
+            }
+            OverwriteButton.IsEnabled = canOverwrite;
+            OverwriteButton.ToolTip = canOverwrite
+                ? "覆盖当前关卡：" + _currentMissionPath + "\n（标题保留；原文件先备份到 backup\\；不新建文件）"
+                : "当前打开的关卡不在 Mission\\ 目录（战役目录不允许覆盖）";
 
             _previewTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(280) };
             _previewTimer.Tick += delegate { _previewTimer.Stop(); UpdatePreview(); };
@@ -253,6 +282,10 @@ namespace TgsEdit.App.Dialogs
             }
             lines.Add("模板来源：" + result.TemplateNote);
             lines.Add("输出：Mission\\" + options.FileName + ".mis" + (exists ? "（已存在！）" : "（新文件）"));
+            if (!string.IsNullOrEmpty(_currentMissionPath))
+            {
+                lines.Add("覆盖当前关卡：" + Path.GetFileName(_currentMissionPath) + "（点「覆盖当前关卡…」直接写回该文件）");
+            }
             if (result.Warnings != null && result.Warnings.Length > 0)
             {
                 lines.Add("");
@@ -345,6 +378,103 @@ namespace TgsEdit.App.Dialogs
             GeneratedPath = target;
             GeneratedTitle = options.Title;
             GeneratedSeed = result.Seed;
+            DialogResult = true;
+        }
+
+        // ================= 覆盖当前关卡 =================
+
+        /// <summary>
+        /// 「覆盖当前关卡」：用当前选项随机生成一张地图，直接写回当前打开的 Mission 关卡文件，
+        /// 不新建文件。写盘前二次确认；原文件由 FileIo.WriteAtomic 自动备份到 backup\。
+        /// </summary>
+        private void Overwrite_Click(object sender, RoutedEventArgs e)
+        {
+            // 覆盖模式不需要文件名；若用户清空了文件名，用当前关卡文件名补上以便通过参数校验。
+            if (!string.IsNullOrEmpty(_currentMissionPath) && string.IsNullOrWhiteSpace(FileNameBox.Text))
+            {
+                _suppress = true;
+                FileNameBox.Text = Path.GetFileNameWithoutExtension(_currentMissionPath);
+                _suppress = false;
+                UpdateByteCounters();
+            }
+
+            string error;
+            RandomMapOptions options = BuildOptions(out error);
+            if (options == null)
+            {
+                ShowError(error);
+                return;
+            }
+            if (string.IsNullOrEmpty(_currentMissionPath) || !File.Exists(_currentMissionPath))
+            {
+                ShowError("当前关卡文件不存在，无法覆盖。");
+                return;
+            }
+
+            // 覆盖模式：标题沿用当前关卡（文件身份不变），文件名/输出路径不参与。
+            options.Title = string.IsNullOrEmpty(_source.Title) ? options.Title : _source.Title;
+
+            RandomMapResult result;
+            try
+            {
+                result = RandomMapGenerator.Generate(_source, options);
+            }
+            catch (Exception ex)
+            {
+                ShowError("生成失败：" + ex.GetType().Name + "：" + ex.Message);
+                return;
+            }
+            if (!result.Success)
+            {
+                SummaryText.Text = BuildRuleSummary(options);
+                ShowError(result.Error);
+                return;
+            }
+
+            double landPercent = result.LandRatio * 100.0;
+            string unitLine = options.IncludeStartingUnits
+                ? result.GeneratedUnitCount + "（含初始兵力）"
+                : "0（未包含初始兵力）";
+            string fileName = Path.GetFileName(_currentMissionPath);
+            MessageBoxResult confirm = MessageBox.Show(this,
+                "将用随机地图覆盖当前关卡：\n\n" +
+                _currentMissionPath + "\n\n" +
+                "· 标题保留：" + options.Title + "\n" +
+                "· 地图：" + result.W + " × " + result.H + "，陆地约 " +
+                landPercent.ToString("0", CultureInfo.InvariantCulture) + "%\n" +
+                "· 城市：我方 " + options.PlayerCityCount + " + 敌方 " + options.EnemyCityCount + "\n" +
+                "· 单位：" + unitLine + "\n" +
+                "· 原文件会先备份到 backup\\" + fileName + ".时间戳.bak\n\n" +
+                "其他页签若已打开旧内容，覆盖后请重新进入或点「重载」。是否继续？",
+                "随机地图 · 覆盖当前关卡", MessageBoxButton.YesNo, MessageBoxImage.Warning);
+            if (confirm != MessageBoxResult.Yes) return;
+
+            byte[] bytes = result.NewMisBytes;
+            WriteOutcome outcome = FileIo.WriteAtomic(_game.RootPath, _currentMissionPath, bytes, delegate(string tmp)
+            {
+                string loadError;
+                MisFile check = MisFile.Load(tmp, out loadError);
+                return check != null && check.Build().SequenceEqual(bytes);
+            });
+            if (!outcome.Ok)
+            {
+                ShowError("写入失败：" + outcome.Message);
+                return;
+            }
+
+            string readError;
+            MisFile after = MisFile.Load(_currentMissionPath, out readError);
+            if (after == null)
+            {
+                ShowError("写入后重读校验失败：" + readError);
+                return;
+            }
+
+            GeneratedPath = _currentMissionPath;
+            GeneratedTitle = options.Title;
+            GeneratedSeed = result.Seed;
+            OverwrittenPath = _currentMissionPath;
+            OverwriteBackupPath = outcome.BackupPath;
             DialogResult = true;
         }
 

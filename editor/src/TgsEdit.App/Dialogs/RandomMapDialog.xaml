@@ -25,10 +25,10 @@
                              HorizontalAlignment="Center" VerticalAlignment="Center" />
           </Border>
           <StackPanel Grid.Column="1" Margin="10,0,0,0">
-            <TextBlock FontSize="16" FontWeight="SemiBold" Text="随机地图 — 新建独立任务" />
+            <TextBlock FontSize="16" FontWeight="SemiBold" Text="随机地图 — 新建独立任务 / 覆盖当前关卡" />
             <TextBlock FontSize="12" Foreground="{StaticResource Brush.Text2}" Margin="0,4,0,0"
                        TextWrapping="Wrap"
-                       Text="以当前任务为模板生成一张全新的 Mission\.mis；不修改当前任务、不覆盖已有文件、不改变胜利条件。" />
+                       Text="以当前任务为模板生成新的 Mission\&lt;名&gt;.mis；或点「覆盖当前关卡…」直接重排当前打开的 Mission 关卡（标题保留、原文件先备份）。都不改变胜利条件。" />
           </StackPanel>
         </Grid>
 
@@ -163,12 +163,17 @@
             <ColumnDefinition Width="*" />
             <ColumnDefinition Width="Auto" />
             <ColumnDefinition Width="Auto" />
+            <ColumnDefinition Width="Auto" />
           </Grid.ColumnDefinitions>
           <TextBlock x:Name="ErrorText" Grid.Column="0" FontSize="12" Foreground="{StaticResource Brush.Danger}"
                      TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,12,0" />
-          <Button Grid.Column="1" Style="{StaticResource Button.Base}" Height="28" Padding="14,0"
+          <Button x:Name="OverwriteButton" Grid.Column="1" Style="{StaticResource Button.Base}"
+                  Height="28" Padding="14,0" Margin="0,0,8,0" Click="Overwrite_Click"
+                  Content="覆盖当前关卡…" IsEnabled="False"
+                  ToolTip="用当前选项随机生成地图，直接覆盖当前打开的 Mission 关卡（不新建文件；原文件自动备份到 backup\）。" />
+          <Button Grid.Column="2" Style="{StaticResource Button.Base}" Height="28" Padding="14,0"
                   Margin="0,0,8,0" Click="Cancel_Click" Content="取消" />
-          <Button x:Name="GenerateButton" Grid.Column="2" Style="{StaticResource Button.Primary}"
+          <Button x:Name="GenerateButton" Grid.Column="3" Style="{StaticResource Button.Primary}"
                   Height="28" Padding="16,0" Click="Generate_Click" IsEnabled="False" Content="生成并保存新任务" />
         </Grid>
       </StackPanel>

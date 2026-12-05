@@ -312,13 +312,13 @@ namespace TgsEdit.App.Controls
             Brush b;
             if (_teamBrushes.TryGetValue(team, out b)) return b;
 
-            // 游戏语义：玩家阵营固定蓝色；与玩家关系为 0 的阵营是敌人，红色；
+            // 游戏语义（用户实测 A=0 任务）：玩家阵营固定红色；与玩家关系为 0 的阵营是敌人，蓝色；
             // 其余阵营沿用主题色（中立/友军/第三方）。
             if (player >= 0 && player <= 6 && team == player)
-                b = Ui.Brush("Brush.Team1");
+                b = Ui.Brush("Brush.Team0");
             else if (player >= 0 && player <= 6 && team >= 0 && team <= 6 &&
                      m.GetRelation(team, player) == 0)
-                b = Ui.Brush("Brush.Team0");
+                b = Ui.Brush("Brush.Team1");
             else
                 b = team >= 0 && team <= 6 ? Ui.Brush("Brush.Team" + team) : Ui.Brush("Brush.TeamNeutral");
             if (b == null) b = Brushes.Gray;

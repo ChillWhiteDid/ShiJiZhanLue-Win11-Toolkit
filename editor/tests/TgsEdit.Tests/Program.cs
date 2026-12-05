@@ -74,6 +74,7 @@ namespace TgsEdit.Tests
             Run("随机地图 100 组种子（T1–T10 / 城市名 / 计数 / 文本）", TestRandomMap100);
             Run("随机地图 边缘帧（b2 边掩码 / 丘陵森林季节帧 / 道路河流帧表）", TestRandomMapEdgeFrames);
             Run("随机地图 边界：无单位模板 / 零城市 / 放不下", TestRandomMapEdgeCases);
+            Run("随机地图 覆盖模式（保留当前关卡标题/尺寸）", TestRandomMapOverwriteMode);
 
             Console.WriteLine();
             Console.WriteLine(string.Format("TESTS: {0} passed, {1} failed, {2} skipped", _pass, _fail, _skip));
@@ -891,6 +892,28 @@ namespace TgsEdit.Tests
             Check(generated == 100, "应完成 100 组生成，实际 " + generated);
         }
 
+        /// <summary>
+        /// 「覆盖当前关卡」模式的语义：以当前任务为模板生成，但标题沿用当前关卡、尺寸不变，
+        /// 生成结果可被 MisFile.LoadBytes 重读且逐字节重建一致（对话框写盘前的校验基础）。
+        /// </summary>
+        private static void TestRandomMapOverwriteMode()
+        {
+            MisFile source = LoadRandomMapSource("Data_0_0");
+            if (source == null) { Skip("out\\game 样本不存在"); return; }
+
+            RandomMapOptions options = MakeOptions(1, 1, true, 515001);
+            options.Title = source.Title;   // 覆盖模式：保留当前关卡标题
+            RandomMapResult result = RandomMapGenerator.Generate(source, options);
+            Check(result.Success, "覆盖模式生成失败：" + result.Error);
+
+            MisFile mis = MisFile.LoadBytes(result.NewMisBytes, out string error);
+            Check(mis != null, "覆盖模式重读失败：" + error);
+            Check(string.Equals(mis.Title, source.Title, StringComparison.Ordinal),
+                "覆盖模式标题未保留（期望「" + source.Title + "」，实际「" + mis.Title + "」）");
+            Check(mis.W == source.W && mis.H == source.H, "覆盖模式应沿用当前任务的地图尺寸");
+            Check(mis.Build().SequenceEqual(result.NewMisBytes), "覆盖模式重建字节不一致");
+        }
+
         private static void TestRandomMapEdgeFrames()
         {
             MisFile source = LoadRandomMapSource("Data_0_0");
@@ -923,9 +946,8 @@ namespace TgsEdit.Tests
                         byte b4 = mis.GetCellByte(x, y, 4);
                         if (b3 == 5)
                         {
-                            // 丘陵 b4 = 基础地表×4 + 变体（0..3）
-                            Check(b4 / 4 == Math.Min(b1, (byte)3),
-                                "seed " + seed + " 丘陵季节帧错误 (" + x + "," + y + ") b1=" + b1 + " b4=" + b4);
+                            // 丘陵 b4 = 季节组×4 + 变体；同一片相连丘陵必须用同一季节组
+                            Check(b4 / 4 <= 3, "seed " + seed + " 丘陵季节组越界 (" + x + "," + y + ") b4=" + b4);
                         }
                         else if (b3 == 6)
                         {
@@ -952,8 +974,94 @@ namespace TgsEdit.Tests
                         }
                     }
                 }
+
+                // 同一片相连丘陵必须用同一季节组（否则雪山/沙山/绿山会硬拼贴）
+                var seenHill = new bool[w * h];
+                var hillStack = new Stack<int>();
+                for (int start = 0; start < w * h; start++)
+                {
+                    int sx = start / h;
+                    int sy = start % h;
+                    if (seenHill[start] || mis.GetCellByte(sx, sy, 3) != 5) continue;
+                    seenHill[start] = true;
+                    hillStack.Push(start);
+                    int group = mis.GetCellByte(sx, sy, 4) / 4;
+                    while (hillStack.Count > 0)
+                    {
+                        int cur = hillStack.Pop();
+                        int cx = cur / h;
+                        int cy = cur % h;
+                        Check(mis.GetCellByte(cx, cy, 4) / 4 == group,
+                            "seed " + seed + " 同一片丘陵季节组不一致 (" + cx + "," + cy + ")");
+                        HexCoord[] hnb = HexGrid.Neighbors(cx, cy);
+                        for (int k = 0; k < hnb.Length; k++)
+                        {
+                            if (hnb[k].X < 0 || hnb[k].Y < 0 || hnb[k].X >= w || hnb[k].Y >= h) continue;
+                            int ni = hnb[k].X * h + hnb[k].Y;
+                            if (seenHill[ni] || mis.GetCellByte(hnb[k].X, hnb[k].Y, 3) != 5) continue;
+                            seenHill[ni] = true;
+                            hillStack.Push(ni);
+                        }
+                    }
+                }
+
+                // 丘陵：孤立单格（187×176 画片互不重叠），且周围 2 格内同一种基础地表
+                for (int y = 0; y < h; y++)
+                {
+                    for (int x = 0; x < w; x++)
+                    {
+                        if (mis.GetCellByte(x, y, 3) != 5) continue;
+                        byte ownB1 = mis.GetCellByte(x, y, 1);
+                        for (int radius = 1; radius <= 2; radius++)
+                        {
+                            List<HexCoord> ring = HexGrid.Ring(x, y, radius);
+                            for (int k = 0; k < ring.Count; k++)
+                            {
+                                int nx = ring[k].X;
+                                int ny = ring[k].Y;
+                                if (nx < 0 || ny < 0 || nx >= w || ny >= h)
+                                {
+                                    Check(false, "seed " + seed + " 丘陵贴边 (" + x + "," + y + ")");
+                                    continue;
+                                }
+                                Check(mis.GetCellByte(nx, ny, 3) != 5,
+                                    "seed " + seed + " 丘陵重叠 (" + x + "," + y + ")-(" + nx + "," + ny + ")");
+                                Check(mis.GetCellByte(nx, ny, 1) == ownB1,
+                                    "seed " + seed + " 丘陵" + radius + "格内有异地形 (" + x + "," + y + ")-(" + nx + "," + ny + ")");
+                            }
+                        }
+                    }
+                }
+
+                // 道路必须是一张连通的网（不允许悬空小段 = 断头路）
+                var seenRoad = new bool[w * h];
+                var roadStack = new Stack<int>();
+                int roadComponents = 0;
+                for (int start = 0; start < w * h; start++)
+                {
+                    if (seenRoad[start] || mis.GetCellByte(start / h, start % h, 3) != 8) continue;
+                    roadComponents++;
+                    seenRoad[start] = true;
+                    roadStack.Push(start);
+                    while (roadStack.Count > 0)
+                    {
+                        int cur = roadStack.Pop();
+                        int cx = cur / h;
+                        int cy = cur % h;
+                        HexCoord[] rnb = HexGrid.Neighbors(cx, cy);
+                        for (int k = 0; k < rnb.Length; k++)
+                        {
+                            if (rnb[k].X < 0 || rnb[k].Y < 0 || rnb[k].X >= w || rnb[k].Y >= h) continue;
+                            int ni = rnb[k].X * h + rnb[k].Y;
+                            if (seenRoad[ni] || mis.GetCellByte(rnb[k].X, rnb[k].Y, 3) != 8) continue;
+                            seenRoad[ni] = true;
+                            roadStack.Push(ni);
+                        }
+                    }
+                }
+                Check(roadComponents <= 1,
+                    "seed " + seed + " 道路网络不连通，碎段数 " + roadComponents);
             }
-            // 道路/河流帧表外掩码只应出现在兜底寻路的极少数格（每张图 ≤ 5 格视为可接受）
             Check(unsupportedCover <= seeds.Length * 5,
                 "道路/河流帧表外掩码过多：" + unsupportedCover);
         }
@@ -1197,7 +1305,7 @@ namespace TgsEdit.Tests
             MfmFile mfm = MfmFile.Open(mfmPath, out error);
             if (mfm == null) { Console.WriteLine("data1.mfm 打开失败：" + error); return 1; }
 
-            string[] paks = { "Terrain_Full", "Terrain_Sea", "Terrain_Earth", "Terrain_Desert", "Terrain_Snow" };
+            string[] paks = { "Terrain_Full", "Terrain_Sea", "Terrain_Sea_1", "Terrain_Sea_2", "Terrain_Sea_3", "Terrain_Earth", "Terrain_Desert", "Terrain_Snow", "Terrain_River", "Terrain_Bridge", "Terrain_Road" };
             foreach (string name in paks)
             {
                 MfmEntry entry = FindMfmEntry(mfm, name + ".pa1");

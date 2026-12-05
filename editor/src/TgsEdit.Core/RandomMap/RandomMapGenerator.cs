@@ -319,6 +319,8 @@ namespace TgsEdit.Core.RandomMap
             private bool _avoidExistingRoads;
             private HashSet<int> _roadBlocked;
 
+            private byte[] _hillGroup;
+
             public Builder(MisFile source, RandomMapOptions options, RandomMapTemplates templates, int seed)
             {
                 _source = source;
@@ -461,8 +463,12 @@ namespace TgsEdit.Core.RandomMap
                     int by = i % _h;
                     double pe = Fbm(bx + 101.3, by + 57.7, bandCell, 2, seedBandE);
                     double pm = Fbm(bx + 53.1, by + 117.9, bandCell * 1.35, 2, seedBandM);
-                    eBand[i] = Clamp(_elev[i] + (pe - 0.5) * 0.11, 0.0, 1.0);
-                    mBand[i] = Clamp(_moist[i] + (pm - 0.5) * 0.17, 0.0, 1.0);
+                    // 再叠一层 2–3 格尺度的高频扰动：让分界线在单格尺度上自然起伏，
+                    // 而不是沿六角格走出长直线（大块的沙/雪仍然成片，不会被 T4 的 ≥12 删掉）。
+                    double pf2 = Fbm(bx + 211.7, by + 97.3, 2.6, 2, seedBandE + 17);
+                    double pm2 = Fbm(bx + 143.9, by + 61.1, 2.6, 2, seedBandM + 29);
+                    eBand[i] = Clamp(_elev[i] + (pe - 0.5) * 0.11 + (pf2 - 0.5) * 0.065, 0.0, 1.0);
+                    mBand[i] = Clamp(_moist[i] + (pm - 0.5) * 0.17 + (pm2 - 0.5) * 0.09, 0.0, 1.0);
                 }
                 List<int> byElev = SortIndices(landIndices, eBand);
                 List<int> byMoist = SortIndices(landIndices, mBand);
@@ -494,11 +500,15 @@ namespace TgsEdit.Core.RandomMap
                     else b1[i] = 1;                                                   // 旱地
                 }
 
-                MajorityFilter(b1, 2);
+                MajorityFilter(b1, 1);
+                RemoveSmallPatches(b1, 2, 12);
+                RemoveSmallPatches(b1, 3, 12);
+                // 分界线毛边：把沙/雪/旱地/农田的交界打散成 1 格锯齿，
+                // 避免出现「沿六角格走的直线分界」（现实里没有这种分界）。
+                RoughenTerrainBoundaries(b1, seedTie);
                 RemoveSmallPatches(b1, 2, 12);
                 RemoveSmallPatches(b1, 3, 12);
                 FixSandSnowAdjacency(b1);
-                // FixSandSnowAdjacency 会把相邻的沙/雪改成农田，可能切出新的小碎块，再收一遍
                 RemoveSmallPatches(b1, 2, 12);
                 RemoveSmallPatches(b1, 3, 12);
 
@@ -519,7 +529,6 @@ namespace TgsEdit.Core.RandomMap
                 // ---- 丘陵 b3=5 / 森林 b3=6（成片出现，去孤块） ----
                 // 原版 23 张 .mis 里丘陵只占陆地 1.6%（但每格是 187×176 大山体，视觉上很显眼），
                 // 森林占 34%；这里对齐这个稀疏/成片比例。
-                double hillElevCut = ValueAtPercentile(byElev, eBand, 0.90);
                 double forestMoistCut = ValueAtPercentile(byMoist, mBand, 0.38);
                 byte[] coverMask = new byte[_n];
                 for (int x = 0; x < _w; x++)
@@ -528,15 +537,93 @@ namespace TgsEdit.Core.RandomMap
                     {
                         int i = x * _h + y;
                         if (_water[i] || !_mainLand[i]) continue;
-                        double hill = Fbm(x + 7.1, y + 3.9, baseCell * 1.1, 3, seedHill);
                         double forest = Fbm(x + 19.3, y + 23.7, baseCell * 1.3, 3, seedForest);
-                        if (eBand[i] >= hillElevCut && hill > 0.60) coverMask[i] = CoverHill;
-                        else if (mBand[i] >= forestMoistCut && forest > 0.48) coverMask[i] = CoverForest;
+                        if (mBand[i] >= forestMoistCut && forest > 0.48) coverMask[i] = CoverForest;
                     }
                 }
                 MajorityFilterCover(coverMask, 2);
-                RemoveSmallCoverPatches(coverMask, CoverHill, 3);
                 RemoveSmallCoverPatches(coverMask, CoverForest, 3);
+
+                // 丘陵是 187×176 的大图，帧里自带「山脚地表」画片（雪山的山脚就是白的），
+                // 压在两种地形的交界上会拼出硬边。原版统计：92.4%（606/656）的丘陵 6 邻格
+                // 基础地表完全相同。所以这里只在「6 邻格同 b1 的同质区域」里成片生长丘陵。
+                var homogeneous = new bool[_n];
+                for (int i = 0; i < _n; i++)
+                {
+                    if (_water[i] || !_mainLand[i]) continue;
+                    byte own = b1[i];
+                    if (own > 3) continue;
+                    bool ok = true;
+                    int hx = i / _h;
+                    int hy = i % _h;
+                    // 山体贴图实际覆盖约 3×3 格（含环 2 的四个角），所以要求距离 ≤2 的格
+                    // 基础地表全部相同：这样山脚画片四周都是同一种地表，接壤处交给基础层过渡帧。
+                    for (int radius = 1; radius <= 2 && ok; radius++)
+                    {
+                        List<HexCoord> ring = HexGrid.Ring(hx, hy, radius);
+                        for (int k = 0; k < ring.Count && ok; k++)
+                        {
+                            if (!In(ring[k].X, ring[k].Y)) { ok = false; break; }
+                            int ni = ring[k].X * _h + ring[k].Y;
+                            if (_water[ni] || b1[ni] != own) ok = false;
+                        }
+                    }
+                    homogeneous[i] = ok;
+                }
+                double hillSeedElevCut = ValueAtPercentile(byElev, eBand, 0.55);
+                var hillSeeds = new List<int>();
+                for (int x = 0; x < _w; x++)
+                {
+                    for (int y = 0; y < _h; y++)
+                    {
+                        int i = x * _h + y;
+                        if (!homogeneous[i] || eBand[i] < hillSeedElevCut) continue;
+                        if (Fbm(x + 7.1, y + 3.9, baseCell * 1.1, 3, seedHill) <= 0.50) continue;
+                        hillSeeds.Add(i);
+                    }
+                }
+                Shuffle(hillSeeds);
+                // 丘陵贴图一张就盖住周围一圈（约 6 格），所以只放「孤立单格山」：
+                //   ① 距已有丘陵 ≥3 格，保证 187×176 的山体画片互不重叠；
+                //   ② 只有 6 邻格 b1 完全相同的位置（homogeneous）才收，山脚画片与周围地表一致，
+                //      接壤处由基础地表的过渡帧自然过渡，不会出现「白雪山压着草地」的硬边。
+                int hillTarget = Math.Max(3, _landCells * 12 / 1000);
+                var placedHills = new List<int>();
+                foreach (int seedCell in hillSeeds)
+                {
+                    if (placedHills.Count >= hillTarget) break;
+                    if (coverMask[seedCell] == CoverHill) continue;
+                    int sx = seedCell / _h;
+                    int sy = seedCell % _h;
+                    bool tooClose = false;
+                    foreach (int h in placedHills)
+                    {
+                        if (HexGrid.Distance(sx, sy, h / _h, h % _h) < 3) { tooClose = true; break; }
+                    }
+                    if (tooClose) continue;
+                    coverMask[seedCell] = CoverHill;
+                    placedHills.Add(seedCell);
+                }
+                AssignHillFrameGroups(coverMask, b1);
+
+                // 森林边缘稀疏化：林缘只留一部分树，避免森林边界是一条生硬的六角直线。
+                for (int x = 0; x < _w; x++)
+                {
+                    for (int y = 0; y < _h; y++)
+                    {
+                        int i = x * _h + y;
+                        if (coverMask[i] != CoverForest) continue;
+                        int forestNbrs = 0;
+                        HexCoord[] nb = HexGrid.Neighbors(x, y);
+                        for (int k = 0; k < nb.Length; k++)
+                        {
+                            if (!In(nb[k].X, nb[k].Y)) continue;
+                            if (coverMask[nb[k].X * _h + nb[k].Y] == CoverForest) forestNbrs++;
+                        }
+                        if (forestNbrs <= 2 && Hash01(x + 101, y + 37, seedForest) < 0.45)
+                            coverMask[i] = CoverNone;
+                    }
+                }
                 for (int x = 0; x < _w; x++)
                 {
                     for (int y = 0; y < _h; y++)
@@ -730,6 +817,53 @@ namespace TgsEdit.Core.RandomMap
                 }
             }
 
+            /// <summary>
+            /// 给基础地表分界加「毛边」：沙/雪边界随机向内蚀出 1 格缺口，农田/旱地边界
+            /// 随机互换少量格子，让分界线成为不规则的锯齿，而不是沿六角格走的直线。
+            /// 之后由 RemoveSmallPatches/FixSandSnowAdjacency 收尾保证 T4/T5。
+            /// </summary>
+            private void RoughenTerrainBoundaries(byte[] b1, int seedRough)
+            {
+                for (int pass = 0; pass < 2; pass++)
+                {
+                    var next = (byte[])b1.Clone();
+                    for (int x = 0; x < _w; x++)
+                    {
+                        for (int y = 0; y < _h; y++)
+                        {
+                            int i = x * _h + y;
+                            byte own = b1[i];
+                            if (own == 4) continue;
+                            var counts = new int[4];
+                            HexCoord[] nb = HexGrid.Neighbors(x, y);
+                            for (int k = 0; k < nb.Length; k++)
+                            {
+                                if (!In(nb[k].X, nb[k].Y)) continue;
+                                byte v = b1[nb[k].X * _h + nb[k].Y];
+                                if (v <= 3) counts[v]++;
+                            }
+                            double r = Hash01(x + 17, y + 53, seedRough + pass * 7919);
+                            if (own == 2 || own == 3)
+                            {
+                                // 沙/雪边界：向内蚀掉一些格（变成相邻的农田/旱地），形成海湾状缺口
+                                int alt = -1;
+                                if (counts[0] > 0 && counts[1] > 0) alt = counts[0] >= counts[1] ? 0 : 1;
+                                else if (counts[0] > 0) alt = 0;
+                                else if (counts[1] > 0) alt = 1;
+                                if (alt >= 0 && r < 0.26) next[i] = (byte)alt;
+                            }
+                            else
+                            {
+                                // 农田/旱地边界：少量格子互换，让交界自然弯曲
+                                if (own == 0 && counts[1] > counts[0] && r > 0.78) next[i] = 1;
+                                else if (own == 1 && counts[0] > counts[1] && r > 0.78) next[i] = 0;
+                            }
+                        }
+                    }
+                    Array.Copy(next, b1, _n);
+                }
+            }
+
             private void FixSandSnowAdjacency(byte[] b1)
             {
                 for (int pass = 0; pass < 4; pass++)
@@ -793,6 +927,49 @@ namespace TgsEdit.Core.RandomMap
                 }
             }
 
+            /// <summary>
+            /// 给每片相连的丘陵指定统一的季节帧组（= 该片多数基础地表 b1）：
+            /// 原版丘陵 b4 = b1×4 + 变体，若相邻丘陵各自按脚下 b1 取帧，雪山/沙山/绿山会在边界处
+            /// 出现生硬的拼贴；同一片山体统一季节后，边界只剩山脚地形过渡。
+            /// </summary>
+            private void AssignHillFrameGroups(byte[] coverMask, byte[] b1)
+            {
+                _hillGroup = new byte[_n];
+                var seen = new bool[_n];
+                var stack = new Stack<int>();
+                for (int start = 0; start < _n; start++)
+                {
+                    if (seen[start] || coverMask[start] != CoverHill) continue;
+                    var counts = new int[4];
+                    var members = new List<int>();
+                    seen[start] = true;
+                    stack.Push(start);
+                    while (stack.Count > 0)
+                    {
+                        int cur = stack.Pop();
+                        members.Add(cur);
+                        if (b1[cur] <= 3) counts[b1[cur]]++;
+                        int cx = cur / _h;
+                        int cy = cur % _h;
+                        HexCoord[] nb = HexGrid.Neighbors(cx, cy);
+                        for (int k = 0; k < nb.Length; k++)
+                        {
+                            if (!In(nb[k].X, nb[k].Y)) continue;
+                            int ni = nb[k].X * _h + nb[k].Y;
+                            if (seen[ni] || coverMask[ni] != CoverHill) continue;
+                            seen[ni] = true;
+                            stack.Push(ni);
+                        }
+                    }
+                    int best = 0;
+                    for (int g = 1; g < 4; g++)
+                    {
+                        if (counts[g] > counts[best]) best = g;
+                    }
+                    foreach (int m in members) _hillGroup[m] = (byte)best;
+                }
+            }
+
             private void RemoveSmallCoverPatches(byte[] coverMask, byte target, int minSize)
             {
                 bool[] seen = new bool[_n];
@@ -828,17 +1005,23 @@ namespace TgsEdit.Core.RandomMap
 
             private void BuildRivers(int seedTie)
             {
-                int riverCount = Math.Max(2, (int)Math.Round(_n / 450.0));
+                // 河流「少而长」：41×41 只放 1 条、大地图最多 2–3 条；每河至少 minLen 格，
+                // 且新河与已有河保持 ≥3 格间距，避免两条短河并排。
+                int riverCount = _n <= 2600 ? 2 : (_n <= 7000 ? 3 : 4);
+                int minLen = Math.Max(8, Math.Min(_w, _h) / 5);
+                var placed = new List<int>();
                 int made = 0;
                 int tries = 0;
-                while (made < riverCount && tries < riverCount * 60)
+                while (made < riverCount && tries < riverCount * 80)
                 {
                     tries++;
                     int source = PickRiverSource(seedTie, tries);
-                    if (source < 0) break;
+                    if (source < 0) continue;
                     List<int> path = TraceRiver(source, seedTie);
-                    if (path == null || path.Count < 5) continue;
+                    if (path == null || path.Count < minLen) continue;
                     if (!IsRiverPathClean(path)) continue;
+                    if (!RiverOnGreenLand(path)) continue;
+                    if (!RiverFarFromExisting(path, placed, 3)) continue;
                     foreach (int i in path)
                     {
                         int x = i / _h;
@@ -846,19 +1029,34 @@ namespace TgsEdit.Core.RandomMap
                         if (Get(x, y, 1) == 4) continue;
                         if (Get(x, y, 3) == CoverCity) continue;
                         Set(x, y, 3, CoverRiver);
+                        placed.Add(i);
                     }
                     made++;
                 }
                 if (made == 0)
                 {
-                    // 兜底：从地图中央附近找一条能到水/边缘的路径
-                    for (int attempt = 0; attempt < 40; attempt++)
+                    // 兜底：从任意「无地物」陆地格出发，找一条 ≥6 格、河岸是农田/旱地的河；
+                    // 找不到就保持 0 条（宁可没有河，也不要 2–3 格的断头小水沟）。
+                    var fallbackSeeds = new List<int>();
+                    for (int x = 1; x < _w - 1; x++)
                     {
-                        int cx = _w / 3 + (attempt * 7) % Math.Max(1, _w / 3);
-                        int cy = _h / 3 + (attempt * 13) % Math.Max(1, _h / 3);
-                        List<int> path = TraceRiver(cx * _h + cy, seedTie);
-                        if (path == null || path.Count < 5) continue;
+                        for (int y = 1; y < _h - 1; y++)
+                        {
+                            int i = x * _h + y;
+                            if (_water[i] || !_mainLand[i]) continue;
+                            if (Get(x, y, 3) != CoverNone) continue;
+                            fallbackSeeds.Add(i);
+                        }
+                    }
+                    Shuffle(fallbackSeeds);
+                    int fallbackMin = Math.Max(6, minLen - 2);
+                    int limit = Math.Min(fallbackSeeds.Count, 400);
+                    for (int attempt = 0; attempt < limit; attempt++)
+                    {
+                        List<int> path = TraceRiver(fallbackSeeds[attempt], seedTie);
+                        if (path == null || path.Count < fallbackMin) continue;
                         if (!IsRiverPathClean(path)) continue;
+                        if (!RiverOnGreenLand(path)) continue;
                         foreach (int i in path)
                         {
                             int x = i / _h, y = i % _h;
@@ -868,6 +1066,38 @@ namespace TgsEdit.Core.RandomMap
                         break;
                     }
                 }
+            }
+
+            /// <summary>河流只走农田/旱地：河岸美术是草地，穿过雪原/沙漠会露出「绿岸横穿」的怪画面。</summary>
+            private bool RiverOnGreenLand(List<int> path)
+            {
+                foreach (int c in path)
+                {
+                    int x = c / _h;
+                    int y = c % _h;
+                    if (Get(x, y, 1) == 4) continue;
+                    byte b1 = Get(x, y, 1);
+                    if (b1 != 0 && b1 != 1) return false;
+                }
+                return true;
+            }
+
+            /// <summary>新河与已有河流每格至少间隔 gap 格（六角距离），避免两条河挨太近。</summary>
+            private bool RiverFarFromExisting(List<int> path, List<int> placed, int gap)
+            {
+                if (placed.Count == 0) return true;
+                foreach (int c in path)
+                {
+                    int px = c / _h;
+                    int py = c % _h;
+                    foreach (int o in placed)
+                    {
+                        int ox = o / _h;
+                        int oy = o % _h;
+                        if (HexGrid.Distance(px, py, ox, oy) < gap) return false;
+                    }
+                }
+                return true;
             }
 
             /// <summary>
@@ -900,7 +1130,10 @@ namespace TgsEdit.Core.RandomMap
             private int PickRiverSource(int seedTie, int salt)
             {
                 var candidates = new List<int>();
-                int minDistWater = Math.Max(6, Math.Min(_w, _h) / 6);
+                // 随尝试次数逐步放宽「离水距离/海拔」要求，保证复杂海湾地形也能找到河源
+                int baseMin = Math.Max(5, Math.Min(_w, _h) / 3);
+                int minDistWater = Math.Max(4, baseMin - (salt % 10));
+                double minElev = salt % 3 == 0 ? 0.50 : 0.55;
                 for (int x = 1; x < _w - 1; x++)
                 {
                     for (int y = 1; y < _h - 1; y++)
@@ -909,7 +1142,7 @@ namespace TgsEdit.Core.RandomMap
                         if (_water[i] || !_mainLand[i]) continue;
                         if (Get(x, y, 3) != CoverNone) continue;
                         // 源头取高处、离水远的内陆：河道才有足够长度，不会一出山就入海。
-                        if (_elev[i] <= 0.58) continue;
+                        if (_elev[i] <= minElev) continue;
                         if (_distWater[i] < minDistWater) continue;
                         candidates.Add(i);
                     }
@@ -970,6 +1203,11 @@ namespace TgsEdit.Core.RandomMap
                         byte nb3 = Get(nb.X, nb.Y, 3);
                         if (nb3 == CoverRiver || nb3 == CoverCity) continue;
                         double stepCost = 1.0 + _elev[ni] * 1.2;
+                        // 河谷偏好：河流尽量走农田/旱地（河岸美术是草地），避开雪原/沙地，
+                        // 免得出现「绿岸河流横穿雪原」这种不自然的画面。
+                        byte rb1 = Get(nb.X, nb.Y, 1);
+                        if (rb1 == 0) stepCost -= 0.25;
+                        else if (rb1 == 2 || rb1 == 3) stepCost += 9.0;
                         // 蜿蜒：叠加确定性噪声成本（幅度要足够大，否则 A* 还是走直线水渠）
                         stepCost += 3.2 * Fbm(nb.X + 13.7, nb.Y + 7.3, 3.2, 2, seedTie);
                         if (_water[ni]) stepCost = 0.2;              // 入海格很便宜
@@ -1260,8 +1498,77 @@ namespace TgsEdit.Core.RandomMap
                     extraAdded++;
                 }
                 _avoidExistingRoads = false;
-
+                // 把互不相连的道路碎段接通成一张路网：否则城市之间会出现「悬空的一小段路」，
+                // 看起来像断头路。连通后再收尾（河流孤格等）。
+                ConnectRoadComponents();
                 CleanupIsolatedRiverCells();
+            }
+
+            /// <summary>
+            /// 道路连通化：把剩余的小碎段用最短连接路并入最大的一支，保证所有道路是一张连通的网
+            /// （否则城市之间会出现悬空的小段路，看起来像断头路）。
+            /// </summary>
+            private void ConnectRoadComponents()
+            {
+                for (int guard = 0; guard < 32; guard++)
+                {
+                    List<List<int>> comps = CollectRoadComponents();
+                    if (comps.Count <= 1) return;
+                    comps.Sort((a, b) => a.Count.CompareTo(b.Count));
+                    List<int> small = comps[0];
+                    List<int> main = comps[comps.Count - 1];
+                    List<int> path = Dijkstra(small, main,
+                        double.PositiveInfinity, double.PositiveInfinity, 4.0, false);
+                    if (path == null) return;
+                    bool changed = false;
+                    foreach (int i in path)
+                    {
+                        int x = i / _h;
+                        int y = i % _h;
+                        if (Get(x, y, 3) == CoverRoad) continue;
+                        LayRoadCell(i);
+                        changed = true;
+                    }
+                    if (!changed) return;
+                }
+            }
+
+            /// <summary>道路格（含桥）的连通块列表。</summary>
+            private List<List<int>> CollectRoadComponents()
+            {
+                var comps = new List<List<int>>();
+                var seen = new bool[_n];
+                for (int s = 0; s < _n; s++)
+                {
+                    int sx = s / _h;
+                    int sy = s % _h;
+                    byte kind = Get(sx, sy, 3);
+                    if (seen[s] || (kind != CoverRoad && kind != CoverBridge)) continue;
+                    var comp = new List<int>();
+                    var stack = new Stack<int>();
+                    stack.Push(s);
+                    seen[s] = true;
+                    while (stack.Count > 0)
+                    {
+                        int cur = stack.Pop();
+                        comp.Add(cur);
+                        int cx = cur / _h;
+                        int cy = cur % _h;
+                        HexCoord[] nb = HexGrid.Neighbors(cx, cy);
+                        for (int k = 0; k < nb.Length; k++)
+                        {
+                            if (!In(nb[k].X, nb[k].Y)) continue;
+                            int ni = nb[k].X * _h + nb[k].Y;
+                            if (seen[ni]) continue;
+                            byte nk = Get(nb[k].X, nb[k].Y, 3);
+                            if (nk != CoverRoad && nk != CoverBridge) continue;
+                            seen[ni] = true;
+                            stack.Push(ni);
+                        }
+                    }
+                    comps.Add(comp);
+                }
+                return comps;
             }
 
             /// <summary>落一格道路/桥：陆地写道路；水面写桥；河流格改「桥（保留陆地基座）」。</summary>
@@ -1407,29 +1714,27 @@ namespace TgsEdit.Core.RandomMap
 
                 double blocked = double.PositiveInfinity;
                 // 只允许「直行 / 120° 弯」：60° 急转会产生原版 b4 帧表没有的掩码（如 0x5/0x11），
-                // 游戏里会画出断头或错位的道路。放宽时只放宽水/河/丘陵代价，不放宽转向。
-                List<int> path = Dijkstra(starts, goals, blocked, 6.0, 4.0, true);
+                // 游戏里会画出断头或错位的道路。水面/河流一律不走：桥的美术帧自带一条河，
+                // 与道路/河流方向一旦对不齐就会错位，最稳妥是让道路绕开河流（路网可从河尽头绕）。
+                List<int> path = Dijkstra(starts, goals, blocked, blocked, 4.0, true);
                 if (path != null) return path;
-                path = Dijkstra(starts, goals, 18.0, 8.0, 4.0, true);
+                path = Dijkstra(starts, goals, blocked, blocked, 2.0, true);
                 if (path != null) return path;
-                path = Dijkstra(starts, goals, 6.0, 3.0, 2.0, true);
-                if (path != null) return path;
-                path = Dijkstra(starts, goals, 2.5, 1.5, 1.2, true);
+                path = Dijkstra(starts, goals, blocked, blocked, 1.0, true);
                 return path;
             }
 
             /// <summary>
             /// 兜底寻路：允许 60° 急转（会产生帧表外的掩码，属已知小瑕疵），
-            /// 仅当严格寻路 + 冲突重试都失败时使用，保证城市间仍连通。
+            /// 仅当严格寻路 + 冲突重试都失败时使用。水面一律禁止：桥的美术帧是「道路跨河」，
+            /// 架在海面上会把河的画片一起画出来，看起来就是「海里冒出河流」。
             /// </summary>
             private List<int> FindRoadLoose(CityPlan a, CityPlan b)
             {
                 List<int> starts = CollectApproachCells(a);
                 List<int> goals = CollectApproachCells(b);
                 if (starts.Count == 0 || goals.Count == 0) return null;
-                List<int> path = Dijkstra(starts, goals, 18.0, 8.0, 4.0, false);
-                if (path != null) return path;
-                return Dijkstra(starts, goals, 4.0, 2.0, 2.0, false);
+                return Dijkstra(starts, goals, double.PositiveInfinity, double.PositiveInfinity, 4.0, false);
             }
 
             private List<int> CollectApproachCells(CityPlan city)
@@ -1623,19 +1928,25 @@ namespace TgsEdit.Core.RandomMap
                     for (int y = 0; y < _h; y++)
                     {
                         byte b1 = Get(x, y, 1);
+                        byte b3 = Get(x, y, 3);
                         int mask = 0;
-                        HexCoord[] nb = HexGrid.Neighbors(x, y);
-                        for (int k = 0; k < nb.Length; k++)
+                        // 跨海桥梁格：桥下按深水画（b2=0）。若沿用海岸掩码，会画出海滩环岛，
+                        // 在海上看起来像一块青色/沙滩色补丁。
+                        if (!(b1 == 4 && b3 == CoverBridge))
                         {
-                            if (!In(nb[k].X, nb[k].Y)) continue;
-                            byte nb1 = Get(nb[k].X, nb[k].Y, 1);
-                            if (b1 == 4)
+                            HexCoord[] nb = HexGrid.Neighbors(x, y);
+                            for (int k = 0; k < nb.Length; k++)
                             {
-                                if (nb1 != 4) mask |= 1 << HexGrid.SideBit(k);
-                            }
-                            else if (nb1 != b1)
-                            {
-                                mask |= 1 << HexGrid.SideBit(k);
+                                if (!In(nb[k].X, nb[k].Y)) continue;
+                                byte nb1 = Get(nb[k].X, nb[k].Y, 1);
+                                if (b1 == 4)
+                                {
+                                    if (nb1 != 4) mask |= 1 << HexGrid.SideBit(k);
+                                }
+                                else if (nb1 != b1)
+                                {
+                                    mask |= 1 << HexGrid.SideBit(k);
+                                }
                             }
                         }
                         Set(x, y, 2, (byte)mask);
@@ -1657,9 +1968,11 @@ namespace TgsEdit.Core.RandomMap
                         switch (b3)
                         {
                             case CoverHill:
-                                // 原版丘陵 b4 = 基础地表×4 + 变体(0..3)：农田 0..3、旱地 4..7、
-                                // 沙地 8..11、雪地 12..15（四套季节/地表配色，乱取会出「沙地白雪山」）
-                                Set(x, y, 4, (byte)(Math.Min(Get(x, y, 1), (byte)3) * 4 + _rng.Next(4)));
+                                // 原版丘陵 b4 = 基础地表×4 + 变体(0..3)；同一片山体统一用多数地表组
+                                int hillGroup = _hillGroup != null
+                                    ? _hillGroup[x * _h + y]
+                                    : Math.Min(Get(x, y, 1), (byte)3);
+                                Set(x, y, 4, (byte)(hillGroup * 4 + _rng.Next(4)));
                                 break;
                             case CoverForest:
                                 // 原版森林 b4：雪地 4..7、沙地 8..11、农田/旱地 0..3
@@ -1674,7 +1987,7 @@ namespace TgsEdit.Core.RandomMap
                                 Set(x, y, 4, (byte)RoadFrame(ConnectionMask(x, y, false)));
                                 break;
                             case CoverBridge:
-                                Set(x, y, 4, (byte)BridgeFrame(ConnectionMask(x, y, false)));
+                                Set(x, y, 4, (byte)BridgeFrame(ConnectionMask(x, y, false), ConnectionMask(x, y, true)));
                                 break;
                             case CoverCity:
                                 // 原版城市地面 b4 在 0..9 之间（城市外观变体）
@@ -2025,19 +2338,22 @@ namespace TgsEdit.Core.RandomMap
                 return false;
             }
 
-            private int BridgeFrame(int mask)
+            /// <summary>
+            /// 桥梁帧：从原版 96 个桥统计出 (道路轴向, 河流轴向) → b4 的对应表。
+            /// 桥的美术帧里自带一条河，河的方向必须与桥格两侧河流一致，否则桥面会与道路错位。
+            ///   道路 W–E：河 NW–SE→2，其它→1
+            ///   道路 NE–SW：河 W–E→3，其它→4
+            ///   道路 NW–SE：河 NE–SW→5，其它→0
+            /// </summary>
+            private int BridgeFrame(int roadMask, int riverMask)
             {
-                int variant = _rng.Next(2);
-                if ((mask & 3) == 3) return variant == 0 ? 1 : 2;    // W–E 轴
-                if ((mask & 36) == 36) return variant == 0 ? 0 : 5;  // NW–SE 轴
-                if ((mask & 24) == 24) return variant == 0 ? 3 : 4;  // NE–SW 轴
-                for (int d = 0; d < HexGrid.NeighborCount; d++)
-                {
-                    if ((mask & (1 << d)) == 0) continue;
-                    if (d == 0 || d == 1) return 2;
-                    if (d == 2 || d == 5) return 0;
-                    return 3;
-                }
+                if ((roadMask & 3) == 3) return riverMask == 24 ? 2 : 1;
+                if ((roadMask & 24) == 24) return riverMask == 3 ? 3 : 4;
+                if ((roadMask & 36) == 36) return riverMask == 24 ? 5 : 0;
+                // 端点/转弯等非常规桥（原版仅 10 例）：按道路主要方向退化选择
+                if ((roadMask & 3) != 0) return 1;
+                if ((roadMask & 36) != 0) return 0;
+                if ((roadMask & 24) != 0) return 3;
                 return 0;
             }
         }

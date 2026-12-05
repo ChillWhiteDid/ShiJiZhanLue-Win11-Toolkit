@@ -78,11 +78,12 @@ namespace TgsEdit.Core.RandomMap
                             r.Errors.Add("T1 水格 (" + x + "," + y + ") 地物非法：b3=" + b3);
                         if (b0 > 3)
                             r.Errors.Add("T1 水格 (" + x + "," + y + ") b0 非法：" + b0);
-                        // T3：水面 b2 = 陆地邻格边掩码（0=深水，非 0=海岸；位序 W,SW,SE,E,NE,NW）
-                        int waterMask = EdgeMask(mis, x, y, w, h, 4, true);
+                        // T3：水面 b2 = 陆地邻格边掩码（0=深水，非 0=海岸；位序 W,SW,SE,E,NE,NW）。
+                        // 跨海桥格例外：桥下按深水画（b2=0），否则会出现「海中的沙滩/青色补丁」。
+                        int waterMask = b3 == CoverBridge ? 0 : EdgeMask(mis, x, y, w, h, 4, true);
                         if (b2 != waterMask)
                             r.Errors.Add("T3 水格 (" + x + "," + y + ") b2=" + b2
-                                         + " 应为陆地邻格掩码 " + waterMask);
+                                         + " 应为" + (b3 == CoverBridge ? "0（桥下深水）" : "陆地邻格掩码 " + waterMask));
                     // T1：桥/道路/河流的 b4 方向掩码必须在原版帧表覆盖范围内（否则游戏画出断头/错位地物）。
                         // 生成器优先走「直行/120° 弯 + 不贴已有路」的路线；兜底路径可能留下少量帧表外掩码，
                         // 记为 warning 而不是 error（不影响可玩性）。

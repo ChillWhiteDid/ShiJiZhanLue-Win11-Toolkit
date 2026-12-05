@@ -1149,10 +1149,42 @@ namespace TgsEdit.App.Views
                     MessageBoxButton.OK, MessageBoxImage.Warning);
                 return;
             }
-            if (!ConfirmDiscardDirty("生成并打开新任务")) return;
+            if (!ConfirmDiscardDirty("随机地图")) return;
 
-            var dialog = new RandomMapDialog(_mis, Shell.Game) { Owner = Window.GetWindow(this) };
+            var dialog = new RandomMapDialog(_mis, Shell.Game, _current != null ? _current.FilePath : null)
+            {
+                Owner = Window.GetWindow(this)
+            };
             if (dialog.ShowDialog() != true) return;
+
+            // 覆盖当前关卡：文件路径不变，重新载入同一任务即可（写盘前已备份、已重读校验）。
+            if (!string.IsNullOrEmpty(dialog.OverwrittenPath))
+            {
+                string reloadError;
+                _missions = MisFile.ListMissions(Shell.Game, out reloadError);
+                MisMissionInfo current = null;
+                foreach (MisMissionInfo m in _missions)
+                {
+                    if (string.Equals(m.FilePath, dialog.OverwrittenPath, StringComparison.OrdinalIgnoreCase))
+                    {
+                        current = m;
+                        break;
+                    }
+                }
+                if (current != null) LoadMission(current);
+                else _mis.Reload(out reloadError);
+
+                MessageBox.Show(Window.GetWindow(this),
+                    "已用随机地图覆盖当前关卡：\n\n" +
+                    dialog.GeneratedTitle + "\n" + dialog.OverwrittenPath + "\n\n" +
+                    (string.IsNullOrEmpty(dialog.OverwriteBackupPath)
+                        ? "（原文件此前不存在，未生成备份）"
+                        : "原文件已备份到：\n" + dialog.OverwriteBackupPath) + "\n\n" +
+                    "城市/单位/摘要页签若还显示旧内容，请重新进入该页或点「重载」。\n" +
+                    "胜负规则（引擎固定，本工具未修改）：所有敌对阵营“存活单位 0 且城市 0”才胜利；我方单位/城市都为 0 会判负。",
+                    "随机地图", MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
 
             string error;
             _missions = MisFile.ListMissions(Shell.Game, out error);
@@ -2424,10 +2456,10 @@ namespace TgsEdit.App.Views
             if (_mis != null)
             {
                 int player = (int)_mis.PlayerTeam;
-                if (player >= 0 && player <= 6 && team == player) return Ui.Brush("Brush.Team1");
+                if (player >= 0 && player <= 6 && team == player) return Ui.Brush("Brush.Team0");
                 if (player >= 0 && player <= 6 && team >= 0 && team <= 6 &&
                     _mis.GetRelation(team, player) == 0)
-                    return Ui.Brush("Brush.Team0");
+                    return Ui.Brush("Brush.Team1");
             }
             if (team >= 0 && team <= 6) return Ui.Brush("Brush.Team" + team);
             return Ui.Brush("Brush.TeamNeutral");
