@@ -1,14 +1,18 @@
 using System;
 using System.Collections.Generic;
+using System.Drawing;
+using System.Drawing.Imaging;
 using System.IO;
 using System.Linq;
 using TgsEdit.Core;
+using TgsEdit.Core.RandomMap;
 
 namespace TgsEdit.Tests
 {
     /// <summary>
     /// 数据层自检（极简运行器，不引入第三方框架）。
-    /// 覆盖：GBK 编解码、显示格式、备份+原子写盘（含校验失败回滚）、mfm 容器不变量、游戏目录识别。
+    /// 覆盖：GBK 编解码、显示格式、备份+原子写盘（含校验失败回滚）、mfm 容器不变量、游戏目录识别、
+    /// .mis/.Tgs/.ren 解析与写盘、PAKB 解码、随机地图生成（T1–T10 + 100 组种子）。
     /// 依赖游戏样本的用例在 out\game 不存在时记为 SKIP。
     /// </summary>
     internal static class Program
@@ -18,10 +22,26 @@ namespace TgsEdit.Tests
         private static int _skip;
         private static string _repo;
 
-        private static int Main()
+        private static int Main(string[] args)
         {
             try { Console.OutputEncoding = new System.Text.UTF8Encoding(false); }
             catch (Exception) { }
+
+            if (args != null && args.Any(delegate(string a) { return a == "--probe-random-map"; }))
+            {
+                ProbeRandomMap();
+                return 0;
+            }
+
+            if (args != null && args.Length >= 3 && args[0] == "--write-random-map")
+            {
+                return WriteRandomMapFile(args);
+            }
+
+            if (args != null && args.Length >= 2 && args[0] == "--dump-terrain-frames")
+            {
+                return DumpTerrainFrames(args);
+            }
 
             _repo = FindRepoRoot();
             Console.WriteLine("repo root = " + (_repo ?? "(未找到)"));
@@ -33,7 +53,7 @@ namespace TgsEdit.Tests
             Run("data1.mfm 容器不变量", TestMfm);
             Run("GameLocator 识别 out\\game", TestGameLocator);
             Run("TerrainCatalog 地形索引/渲染映射", TestTerrainCatalog);
-            Run(".mis 解析 / 重建 23/23", TestMisRoundtrip);
+            Run(".mis 解析 / 重建（全部样本，含用户生成任务）", TestMisRoundtrip);
             Run(".mis 单元格编辑 → 脏计数 / Build 差异", TestMisCellEdit);
             Run(".mis 写盘链路（备份 → 原子替换 → 重读校验）", TestMisWriteChain);
             Run(".mis 城市/单位/文本/关系矩阵编辑 + 恢复", TestMisEditors);
@@ -46,6 +66,14 @@ namespace TgsEdit.Tests
             Run(".ren 写盘链路（备份 → 原子替换 → 重读校验）", TestRenWriteChain);
             Run("PAKB(.pa1) 解码 8bpp", TestPa1Decode);
             Run("data1.mfm 658 成员 / .pak 全量解码", TestMfmAndImages);
+            Run("HexGrid 六角邻格 / 距离", TestHexGrid);
+            Run("随机地图 选项 / 文件名校验", TestRandomMapOptions);
+            Run("随机地图 BuildNewMission → LoadBytes 往返", TestBuildNewMission);
+            Run("随机地图 同种子确定性 + 不修改源任务", TestRandomMapDeterminism);
+            Run("随机地图 写新文件 → 重读 → 任务列表", TestRandomMapWriteToList);
+            Run("随机地图 100 组种子（T1–T10 / 城市名 / 计数 / 文本）", TestRandomMap100);
+            Run("随机地图 边缘帧（b2 边掩码 / 丘陵森林季节帧 / 道路河流帧表）", TestRandomMapEdgeFrames);
+            Run("随机地图 边界：无单位模板 / 零城市 / 放不下", TestRandomMapEdgeCases);
 
             Console.WriteLine();
             Console.WriteLine(string.Format("TESTS: {0} passed, {1} failed, {2} skipped", _pass, _fail, _skip));
@@ -133,7 +161,10 @@ namespace TgsEdit.Tests
             Check(info != null, "识别游戏目录失败：" + error);
             Check(info.TgsExeSize == 368640, "Tgs.exe 大小应为 368,640，实际 " + info.TgsExeSize);
             Check(info.StandardMisCount == 16, "Standard 应有 16 个 .mis，实际 " + info.StandardMisCount);
-            Check(info.MissionMisCount == 7, "Mission 应有 7 个 .mis，实际 " + info.MissionMisCount);
+            int missionFiles = Directory.GetFiles(Path.Combine(root, "Mission"), "*.mis", SearchOption.TopDirectoryOnly).Length;
+            Check(info.MissionMisCount == missionFiles, "Mission 计数与目录不一致："
+                  + info.MissionMisCount + " vs " + missionFiles);
+            Check(info.MissionMisCount >= 7, "Mission 至少应有原版 7 个 .mis，实际 " + info.MissionMisCount);
             Check(info.SaveCount == 4, "Save 应有 4 个 .Tgs，实际 " + info.SaveCount);
             Check(info.MfmFileCount == 658, "data1.mfm 成员数应为 658");
             Check(info.MfmPa1Count == 580, ".pa1 应为 580");
@@ -165,7 +196,7 @@ namespace TgsEdit.Tests
                 string d = Path.Combine(root, dir);
                 if (Directory.Exists(d)) files.AddRange(Directory.GetFiles(d, "*.mis", SearchOption.TopDirectoryOnly));
             }
-            Check(files.Count == 23, "23 个 .mis（实际 " + files.Count + "）");
+            Check(files.Count >= 23, "至少应有原版 23 个 .mis（实际 " + files.Count + "）");
 
             foreach (string f in files)
             {
@@ -642,6 +673,718 @@ namespace TgsEdit.Tests
             Check(after.GetSlotField(0, 1, 0, 0x58) == old + 5, "重读槽字段应为新值");
             Check(!after.IsDirty, "重读后不应报脏");
             Directory.Delete(root, true);
+        }
+
+        // ================= 随机地图生成（Core.RandomMap） =================
+
+        private static MisFile LoadRandomMapSource(string slot)
+        {
+            string root = Path.Combine(_repo, "out", "game");
+            if (!Directory.Exists(root)) return null;
+            string file = Path.Combine(root, "Standard", slot + ".mis");
+            if (!File.Exists(file)) file = Path.Combine(root, "Mission", slot + ".mis");
+            if (!File.Exists(file)) return null;
+            string error;
+            return MisFile.Load(file, out error);
+        }
+
+        private static RandomMapOptions MakeOptions(int playerCities, int enemyCities, bool ocean, int seed)
+        {
+            return new RandomMapOptions
+            {
+                Title = "随机战役 " + seed,
+                FileName = "Random_" + seed,
+                IncludeOcean = ocean,
+                PlayerCityCount = playerCities,
+                EnemyCityCount = enemyCities,
+                Brief = "随机生成的任务简报。\r\n请占领敌方城市或消灭敌军。",
+                Victory = "任务成功：敌方已被全部消灭。",
+                Defeat = "任务失败：我方已被全部消灭。",
+                IncludeStartingUnits = true,
+                Seed = seed
+            };
+        }
+
+        private static void TestHexGrid()
+        {
+            HexCoord[] even = HexGrid.Neighbors(5, 4);
+            Check(even.Length == 6, "邻格数应为 6");
+            Check(even[0].X == 4 && even[0].Y == 4, "偶数行邻格 0 应为 W（4,4）");
+            Check(even[1].X == 6 && even[1].Y == 4, "偶数行邻格 1 应为 E（6,4）");
+            Check(even[2].X == 4 && even[2].Y == 3, "偶数行邻格 2 应为 NW（4,3）");
+            Check(even[3].X == 5 && even[3].Y == 3, "偶数行邻格 3 应为 NE（5,3）");
+            Check(even[4].X == 4 && even[4].Y == 5, "偶数行邻格 4 应为 SW（4,5）");
+            Check(even[5].X == 5 && even[5].Y == 5, "偶数行邻格 5 应为 SE（5,5）");
+
+            HexCoord[] odd = HexGrid.Neighbors(5, 5);
+            Check(odd[2].X == 5 && odd[2].Y == 4, "奇数行邻格 2 应为 NW（5,4）");
+            Check(odd[3].X == 6 && odd[3].Y == 4, "奇数行邻格 3 应为 NE（6,4）");
+            Check(odd[4].X == 5 && odd[4].Y == 6, "奇数行邻格 4 应为 SW（5,6）");
+            Check(odd[5].X == 6 && odd[5].Y == 6, "奇数行邻格 5 应为 SE（6,6）");
+
+            for (int d = 0; d < 6; d++)
+            {
+                HexCoord one = HexGrid.Neighbor(3, 7, d);
+                Check(HexGrid.Distance(3, 7, one.X, one.Y) == 1, "方向 " + d + " 的距离应为 1");
+            }
+            Check(HexGrid.Distance(0, 0, 0, 0) == 0, "同格距离应为 0");
+            Check(HexGrid.Distance(0, 0, 0, 1) == 1, "(0,0)-(0,1) 距离应为 1");
+            Check(HexGrid.Distance(0, 0, 1, 1) == 2, "(0,0)-(1,1) 距离应为 2");
+            Check(HexGrid.Distance(2, 2, 2, 4) == 2, "(2,2)-(2,4) 距离应为 2");
+            Check(HexGrid.Ring(5, 5, 1).Count == 6, "半径 1 的环应有 6 格");
+            Check(HexGrid.WithinRadius(5, 5, 2).Count == 19, "半径 2 内应有 19 格");
+            foreach (HexCoord c in HexGrid.WithinRadius(5, 5, 2))
+            {
+                Check(HexGrid.Distance(5, 5, c.X, c.Y) <= 2, "半径 2 内出现更远的格");
+            }
+        }
+
+        private static void TestRandomMapOptions()
+        {
+            string error;
+            Check(RandomMapGenerator.ValidateFileName("Random_1", out error), "Random_1 应合法");
+            Check(RandomMapGenerator.ValidateFileName("a-b_9", out error), "a-b_9 应合法");
+            Check(!RandomMapGenerator.ValidateFileName("", out error), "空文件名应非法");
+            Check(!RandomMapGenerator.ValidateFileName("随机地图", out error), "中文文件名应非法");
+            Check(!RandomMapGenerator.ValidateFileName("a/b", out error), "路径分隔符应非法");
+            Check(!RandomMapGenerator.ValidateFileName("a b", out error), "空格应非法");
+            Check(!RandomMapGenerator.ValidateFileName(".hidden", out error), "点开头应非法");
+            Check(!RandomMapGenerator.ValidateFileName("CON", out error), "Windows 保留名应非法");
+            Check(!RandomMapGenerator.ValidateFileName(new string('a', 33), out error), "超长文件名应非法");
+
+            MisFile source = LoadRandomMapSource("Data_0_0");
+            if (source == null) { Skip("out\\game 样本不存在"); return; }
+            RandomMapOptions options = MakeOptions(3, 3, true, 42);
+            Check(RandomMapGenerator.ValidateOptions(source, options, out error), "合法选项应通过：" + error);
+
+            RandomMapOptions bad = MakeOptions(3, 3, true, 42);
+            bad.Title = new string('汉', 512); // 1024 B > 0x3FF
+            Check(!RandomMapGenerator.ValidateOptions(source, bad, out error), "标题超长应被拒绝");
+
+            RandomMapOptions bad2 = MakeOptions(-1, 3, true, 42);
+            Check(!RandomMapGenerator.ValidateOptions(source, bad2, out error), "负数城市应被拒绝");
+
+            RandomMapOptions bad3 = MakeOptions(3, 3, true, 42);
+            bad3.IncludeStartingUnits = false;
+            bad3.PlayerCityCount = 0;
+            Check(!RandomMapGenerator.ValidateOptions(source, bad3, out error), "我方 0 城市且无部队应被拒绝");
+        }
+
+        private static void TestBuildNewMission()
+        {
+            MisFile source = LoadRandomMapSource("Data_0_0");
+            if (source == null) { Skip("out\\game 样本不存在"); return; }
+
+            int w = (int)source.W;
+            int h = (int)source.H;
+            var grid = new byte[w * h * 5];
+            for (int i = 0; i < w * h; i++)
+            {
+                grid[i * 5 + 1] = 0; // 农田
+                grid[i * 5 + 0] = (byte)(i % 4);
+            }
+            byte[] before = source.Build();
+            byte[] bytes = source.BuildNewMission(grid, new List<byte[]>(), new List<byte[]>(),
+                "测试新任务", "简报", "胜利", "失败", 3);
+            Check(source.Build().SequenceEqual(before), "BuildNewMission 不应修改源任务");
+
+            string error;
+            MisFile built = MisFile.LoadBytes(bytes, out error);
+            Check(built != null, "生成字节应能重新解析：" + error);
+            Check(built.W == w && built.H == h, "W/H 应与源任务一致");
+            Check(built.CityCount == 0 && built.UnitCount == 0, "空城市/单位表计数应为 0");
+            Check(built.Title == "测试新任务", "标题写回错误：" + built.Title);
+            Check(built.Brief == "简报" && built.Victory == "胜利" && built.Defeat == "失败", "三段文本写回错误");
+            Check(built.PlayerTeam == 3, "玩家阵营写回错误：" + built.PlayerTeam);
+            Check(built.GetRelation(0, 1) == source.GetRelation(0, 1), "关系矩阵应复制源任务");
+            Check(built.Build().SequenceEqual(bytes), "重读 Build 应与生成字节一致");
+
+            bool threw = false;
+            try { source.BuildNewMission(new byte[3], new List<byte[]>(), new List<byte[]>(), "", "", "", "", 0); }
+            catch (ArgumentException) { threw = true; }
+            Check(threw, "网格长度错误应抛 ArgumentException");
+
+            threw = false;
+            var badCity = new List<byte[]> { new byte[99] };
+            try { source.BuildNewMission(grid, badCity, new List<byte[]>(), "", "", "", "", 0); }
+            catch (ArgumentException) { threw = true; }
+            Check(threw, "城市记录长度错误应抛 ArgumentException");
+        }
+
+        private static void TestRandomMapDeterminism()
+        {
+            MisFile source = LoadRandomMapSource("Data_1_0");
+            if (source == null) { Skip("out\\game 样本不存在"); return; }
+            byte[] before = source.Build();
+            RandomMapOptions options = MakeOptions(3, 3, true, 20261205);
+            RandomMapResult a = RandomMapGenerator.Generate(source, options);
+            RandomMapResult b = RandomMapGenerator.Generate(source, options);
+            Check(a.Success, "第一次生成失败：" + a.Error);
+            Check(b.Success, "第二次生成失败：" + b.Error);
+            Check(a.NewMisBytes != null && b.NewMisBytes != null, "应返回字节");
+            Check(a.NewMisBytes.SequenceEqual(b.NewMisBytes), "同选项 + 同种子应逐字节一致");
+            Check(source.Build().SequenceEqual(before), "生成不应修改源任务字节");
+            Check(!source.IsDirty, "生成不应让源任务变脏");
+            Check(a.Seed == b.Seed, "两次实际种子应一致");
+        }
+
+        private static void TestRandomMap100()
+        {
+            string[] sources = { "Data_0_0", "Data_0_4", "Data_1_4", "Data_1_0" };
+            var loaded = new Dictionary<string, MisFile>();
+            foreach (string name in sources)
+            {
+                MisFile mis = LoadRandomMapSource(name);
+                if (mis != null) loaded[name] = mis;
+            }
+            if (loaded.Count == 0) { Skip("out\\game 样本不存在"); return; }
+
+            int generated = 0;
+            for (int i = 0; i < 100; i++)
+            {
+                string sourceName = sources[i % sources.Length];
+                if (!loaded.ContainsKey(sourceName)) sourceName = loaded.Keys.First();
+                MisFile source = loaded[sourceName];
+                byte[] sourceBefore = source.Build();
+
+                bool ocean = (i % 2) == 0;
+                int total = 1 + (i % 20);              // 1..20
+                int player = total / 2;
+                int enemy = total - player;
+                int seed = 700000 + i * 37;
+                RandomMapOptions options = MakeOptions(player, enemy, ocean, seed);
+                options.Title = "随机战役 #" + i;
+                options.FileName = "RandomT" + i;
+                RandomMapResult result = RandomMapGenerator.Generate(source, options);
+                Check(result.Success, "第 " + i + " 组（" + sourceName + "，城市 " + total + "，海洋 " + ocean +
+                                      "，seed " + seed + "）生成失败：" + result.Error);
+                Check(result.NewMisBytes != null, "第 " + i + " 组没有返回字节");
+                Check(result.CityCount == total, "第 " + i + " 组城市数应为 " + total + "，实际 " + result.CityCount);
+                if (options.IncludeStartingUnits)
+                {
+                    Check(result.GeneratedUnitCount == total * 6,
+                        "第 " + i + " 组单位数应为 " + (total * 6) + "，实际 " + result.GeneratedUnitCount);
+                }
+
+                string error;
+                MisFile built = MisFile.LoadBytes(result.NewMisBytes, out error);
+                Check(built != null, "第 " + i + " 组重读失败：" + error);
+                RandomMapCheckResult check = RandomMapValidator.Validate(built, options, result.PlayerTeam, result.EnemyTeam);
+                Check(check.Ok, "第 " + i + " 组不变量失败（seed " + seed + "）：" + check.ErrorText);
+
+                // 城市名：2–4 汉字、GBK ≤31 B、同图唯一
+                var names = new HashSet<string>(StringComparer.Ordinal);
+                for (int c = 0; c < built.CityCount; c++)
+                {
+                    string name = built.GetCityName(c);
+                    Check(CityNameGenerator.IsValidName(name), "第 " + i + " 组城市名不合规：" + name);
+                    Check(TextCodec.ByteCount(name) <= 31, "第 " + i + " 组城市名超过 31 B：" + name);
+                    Check(names.Add(name), "第 " + i + " 组城市名重复：" + name);
+                }
+                Check(built.Title == options.Title, "第 " + i + " 组标题写回错误");
+                Check(TextCodec.ByteCount(built.Brief) <= RandomMapGenerator.TextByteLimit, "简报超出容量");
+                Check(TextCodec.ByteCount(built.Victory) <= RandomMapGenerator.TextByteLimit, "胜利文本超出容量");
+                Check(TextCodec.ByteCount(built.Defeat) <= RandomMapGenerator.TextByteLimit, "失败文本超出容量");
+                Check(source.Build().SequenceEqual(sourceBefore), "第 " + i + " 组修改了源任务字节");
+                generated++;
+            }
+            Check(generated == 100, "应完成 100 组生成，实际 " + generated);
+        }
+
+        private static void TestRandomMapEdgeFrames()
+        {
+            MisFile source = LoadRandomMapSource("Data_0_0");
+            if (source == null) { Skip("out\\game 样本不存在"); return; }
+
+            // 原版帧表覆盖的邻接掩码（W=1,E=2,NW=4,NE=8,SW=16,SE=32）
+            var supported = new HashSet<int>
+            {
+                1, 2, 4, 8, 16, 32,
+                3, 36, 24, 9, 6, 40, 33, 18, 20, 41, 22
+            };
+            int[] seeds = { 810001, 810002, 810003, 810004, 810005 };
+            int unsupportedCover = 0;
+            foreach (int seed in seeds)
+            {
+                RandomMapOptions options = MakeOptions(2, 2, true, seed);
+                RandomMapResult result = RandomMapGenerator.Generate(source, options);
+                Check(result.Success, "边掩码/帧测试 seed " + seed + " 生成失败：" + result.Error);
+                MisFile mis = MisFile.LoadBytes(result.NewMisBytes, out string error);
+                Check(mis != null, "边掩码/帧测试重读失败：" + error);
+                int w = (int)mis.W;
+                int h = (int)mis.H;
+
+                for (int y = 0; y < h; y++)
+                {
+                    for (int x = 0; x < w; x++)
+                    {
+                        byte b1 = mis.GetCellByte(x, y, 1);
+                        byte b3 = mis.GetCellByte(x, y, 3);
+                        byte b4 = mis.GetCellByte(x, y, 4);
+                        if (b3 == 5)
+                        {
+                            // 丘陵 b4 = 基础地表×4 + 变体（0..3）
+                            Check(b4 / 4 == Math.Min(b1, (byte)3),
+                                "seed " + seed + " 丘陵季节帧错误 (" + x + "," + y + ") b1=" + b1 + " b4=" + b4);
+                        }
+                        else if (b3 == 6)
+                        {
+                            int group = b1 == 3 ? 1 : (b1 == 2 ? 2 : 0);
+                            Check(b4 / 4 == group,
+                                "seed " + seed + " 森林季节帧错误 (" + x + "," + y + ") b1=" + b1 + " b4=" + b4);
+                        }
+                        else if (b3 == 7 || b3 == 8 || b3 == 10)
+                        {
+                            // 道路/河流的 b4 方向掩码：生成器优先严格寻路，兜底允许少量帧表外掩码，
+                            // 这里只统计不报错（Validator 会以 W1 warning 记录）。
+                            int mask = 0;
+                            HexCoord[] nb = HexGrid.Neighbors(x, y);
+                            for (int k = 0; k < nb.Length; k++)
+                            {
+                                if (nb[k].X < 0 || nb[k].Y < 0 || nb[k].X >= w || nb[k].Y >= h) continue;
+                                byte kind = mis.GetCellByte(nb[k].X, nb[k].Y, 3);
+                                bool connect = b3 == 7
+                                    ? (kind == 7 || kind == 10)
+                                    : (kind == 8 || kind == 10);
+                                if (connect) mask |= 1 << k;
+                            }
+                            if (!supported.Contains(mask)) unsupportedCover++;
+                        }
+                    }
+                }
+            }
+            // 道路/河流帧表外掩码只应出现在兜底寻路的极少数格（每张图 ≤ 5 格视为可接受）
+            Check(unsupportedCover <= seeds.Length * 5,
+                "道路/河流帧表外掩码过多：" + unsupportedCover);
+        }
+
+        private static void TestRandomMapEdgeCases()
+        {
+            MisFile real = LoadRandomMapSource("Data_0_0");
+            if (real == null) { Skip("out\\game 样本不存在"); return; }
+
+            // 1) 合成一个「没有单位/城市记录」的源任务
+            int w = (int)real.W;
+            int h = (int)real.H;
+            var grid = new byte[w * h * 5];
+            for (int i = 0; i < w * h; i++) grid[i * 5 + 1] = 0;
+            byte[] bareBytes = real.BuildNewMission(grid, new List<byte[]>(), new List<byte[]>(),
+                "空任务", "", "", "", 2);
+            string error;
+            MisFile bare = MisFile.LoadBytes(bareBytes, out error);
+            Check(bare != null, "合成空任务解析失败：" + error);
+
+            RandomMapOptions withUnits = MakeOptions(2, 1, false, 1001);
+            RandomMapResult fail = RandomMapGenerator.Generate(bare, withUnits);
+            Check(!fail.Success, "无单位模板时勾选初始兵力应失败");
+            Check(fail.Error != null && fail.Error.Contains("单位记录"), "错误提示应说明没有单位记录，实际：" + fail.Error);
+
+            // 2) 关闭初始兵力 → 应可生成（城市记录走「最小记录」路径）
+            RandomMapOptions noUnits = MakeOptions(2, 1, false, 1001);
+            noUnits.IncludeStartingUnits = false;
+            RandomMapResult ok = RandomMapGenerator.Generate(bare, noUnits);
+            Check(ok.Success, "关闭初始兵力时应能生成：" + ok.Error);
+            MisFile built = MisFile.LoadBytes(ok.NewMisBytes, out error);
+            Check(built != null, "无单位地图重读失败：" + error);
+            Check(built.UnitCount == 0, "关闭初始兵力时单位数应为 0");
+            Check(built.CityCount == 3, "城市数应为 3");
+            RandomMapCheckResult check = RandomMapValidator.Validate(built, noUnits, ok.PlayerTeam, ok.EnemyTeam);
+            Check(check.Ok, "无单位地图不变量失败：" + check.ErrorText);
+
+            // 3) 零城市 + 有初始兵力（5v1 式地图）
+            RandomMapOptions zeroCities = MakeOptions(0, 0, false, 1002);
+            RandomMapResult zero = RandomMapGenerator.Generate(real, zeroCities);
+            Check(zero.Success, "零城市地图应能生成：" + zero.Error);
+            Check(zero.GeneratedUnitCount == 0, "零城市时单位数应为 0");
+            Check(zero.CityCount == 0, "零城市时城市数应为 0");
+
+            // 4) 城市太多 → 拒绝并给出上限（用 21×21 合成源任务，容量必然小于 40+40）
+            MisFile small = MakeSyntheticSource(real, 21);
+            Check(small != null, "21×21 合成源任务失败");
+            RandomMapOptions fewOnSmall = MakeOptions(2, 2, false, 1003);
+            fewOnSmall.IncludeStartingUnits = false; // 合成源任务没有单位模板
+            RandomMapResult few = RandomMapGenerator.Generate(small, fewOnSmall);
+            Check(few.Success, "21×21 生成 4 座城市应成功：" + few.Error);
+
+            // 非方形（31×47）：格式允许 W≠H，生成器必须按 (x*H+y) 寻址
+            MisFile rect = MakeSyntheticSource(real, 31, 47);
+            Check(rect != null, "31×47 合成源任务失败");
+            Check(rect.W == 31 && rect.H == 47, "合成源任务尺寸错误");
+            RandomMapOptions rectOptions = MakeOptions(2, 1, true, 1006);
+            rectOptions.IncludeStartingUnits = false;
+            RandomMapResult rectResult = RandomMapGenerator.Generate(rect, rectOptions);
+            Check(rectResult.Success, "31×47 非方形地图生成失败：" + rectResult.Error);
+            MisFile rectBuilt = MisFile.LoadBytes(rectResult.NewMisBytes, out error);
+            Check(rectBuilt != null, "31×47 地图重读失败：" + error);
+            Check(rectBuilt.W == 31 && rectBuilt.H == 47, "31×47 地图尺寸不一致");
+            RandomMapCheckResult rectCheck = RandomMapValidator.Validate(rectBuilt, rectOptions,
+                rectResult.PlayerTeam, rectResult.EnemyTeam);
+            Check(rectCheck.Ok, "31×47 地图不变量失败：" + rectCheck.ErrorText);
+
+            RandomMapOptions tooMany = MakeOptions(RandomMapGenerator.MaxCityCountLimit,
+                RandomMapGenerator.MaxCityCountLimit, false, 1004);
+            tooMany.IncludeStartingUnits = false;
+            RandomMapResult many = RandomMapGenerator.Generate(small, tooMany);
+            Check(!many.Success, "21×21 放 " + tooMany.TotalCityCount + " 座城市应失败");
+            Check(many.Error != null && many.Error.Contains("多"), "失败提示应给出上限，实际：" + many.Error);
+            Check(many.MaxCityEstimate > 0 && many.MaxCityEstimate < tooMany.TotalCityCount,
+                "应给出比 " + tooMany.TotalCityCount + " 小的上限：" + many.MaxCityEstimate);
+        }
+
+        /// <summary>用一份现有 .mis 的头 + 指定边长空网格，合成一张新任务（测试小地图边界）。</summary>
+        private static MisFile MakeSyntheticSource(MisFile template, int size)
+        {
+            return MakeSyntheticSource(template, size, size);
+        }
+
+        /// <summary>同上，可指定 W/H 不同（格式允许 W≠H）。</summary>
+        private static MisFile MakeSyntheticSource(MisFile template, int width, int height)
+        {
+            byte[] header = new byte[MisFile.HeaderSize];
+            byte[] sourceBytes = template.Build();
+            Array.Copy(sourceBytes, 0, header, 0, MisFile.HeaderSize);
+            PatchUInt32(header, 0x10CC, 0);      // 城市数
+            PatchUInt32(header, 0x10D0, 0);      // 单位数
+            PatchUInt32(header, 0x10D4, (uint)width);
+            PatchUInt32(header, 0x10D8, (uint)height);
+            var grid = new byte[width * height * 5];
+            for (int i = 0; i < width * height; i++) grid[i * 5 + 1] = 0; // 农田
+            var bytes = new byte[header.Length + grid.Length];
+            Array.Copy(header, 0, bytes, 0, header.Length);
+            Array.Copy(grid, 0, bytes, header.Length, grid.Length);
+            string error;
+            return MisFile.LoadBytes(bytes, out error);
+        }
+
+        private static void PatchUInt32(byte[] buffer, int offset, uint value)
+        {
+            buffer[offset] = (byte)value;
+            buffer[offset + 1] = (byte)(value >> 8);
+            buffer[offset + 2] = (byte)(value >> 16);
+            buffer[offset + 3] = (byte)(value >> 24);
+        }
+
+        // ================= 随机地图写盘 / 任务列表（App 写盘链路的 Core 级验证） =================
+
+        private static void TestRandomMapWriteToList()
+        {
+            MisFile source = LoadRandomMapSource("Data_0_0");
+            if (source == null) { Skip("out\\game 样本不存在"); return; }
+
+            string root = Path.Combine(_repo, "out", "tmp", "random-map-write");
+            if (Directory.Exists(root)) Directory.Delete(root, true);
+            string missionDir = Path.Combine(root, "Mission");
+            Directory.CreateDirectory(missionDir);
+
+            RandomMapOptions options = MakeOptions(2, 1, true, 555001);
+            options.FileName = "RandomT";
+            RandomMapResult result = RandomMapGenerator.Generate(source, options);
+            Check(result.Success, "生成失败：" + result.Error);
+
+            string target = Path.Combine(missionDir, options.FileName + ".mis");
+            Check(!File.Exists(target), "写盘前目标不应存在（新文件场景）");
+            WriteOutcome outcome = FileIo.WriteAtomic(root, target, result.NewMisBytes, delegate(string tmp)
+            {
+                string e;
+                MisFile check = MisFile.Load(tmp, out e);
+                return check != null && check.Build().SequenceEqual(result.NewMisBytes);
+            });
+            Check(outcome.Ok, "写新文件失败：" + outcome.Message);
+            Check(outcome.BackupPath == null, "新建文件不应生成备份");
+            Check(File.Exists(target), "写盘后目标文件应存在");
+
+            string error;
+            MisFile loaded = MisFile.Load(target, out error);
+            Check(loaded != null, "写后重读失败：" + error);
+            Check(loaded.Title == options.Title, "重读标题不一致");
+            Check(loaded.CityCount == 3 && loaded.UnitCount == 18, "重读城市/单位数不一致");
+
+            var fakeGame = new GameDirectoryInfo { RootPath = root, MissionDir = missionDir };
+            List<MisMissionInfo> missions = MisFile.ListMissions(fakeGame, out error);
+            Check(missions.Count == 1, "任务列表应只含 1 个新任务，实际 " + missions.Count);
+            Check(missions[0].Slot == "RandomT", "任务列表槽名错误：" + missions[0].Slot);
+            Check(missions[0].Group == "Mission", "任务列表分组错误：" + missions[0].Group);
+            Check(missions[0].CityCount == 3 && missions[0].UnitCount == 18, "任务列表头信息错误");
+
+            Directory.Delete(root, true);
+        }
+
+        /// <summary>
+        /// 命令行：生成一张随机地图并写入指定路径（游戏内验收用；目标存在则拒绝）。
+        /// 用法：TgsEdit.Tests.exe --write-random-map &lt;path.mis&gt; &lt;seed&gt; [ocean(0/1)] [我方城市] [敌方城市] [源任务槽]
+        /// </summary>
+        private static int WriteRandomMapFile(string[] args)
+        {
+            _repo = FindRepoRoot();
+            string target;
+            try { target = Path.GetFullPath(args[1]); }
+            catch (Exception ex) { Console.WriteLine("目标路径非法：" + ex.Message); return 2; }
+            int seed;
+            if (!int.TryParse(args[2], out seed)) { Console.WriteLine("种子必须是整数"); return 2; }
+            bool ocean = true;
+            if (args.Length > 3) ocean = args[3] == "1" || args[3].Equals("true", StringComparison.OrdinalIgnoreCase);
+            int playerCities = args.Length > 4 ? int.Parse(args[4]) : 3;
+            int enemyCities = args.Length > 5 ? int.Parse(args[5]) : 3;
+            string slot = args.Length > 6 ? args[6] : "Data_0_0";
+
+            MisFile source = LoadRandomMapSource(slot);
+            if (source == null)
+            {
+                Console.WriteLine("找不到源任务 Standard\\" + slot + ".mis（需要 out\\game）");
+                return 2;
+            }
+            if (File.Exists(target))
+            {
+                Console.WriteLine("目标已存在，拒绝覆盖：" + target);
+                return 3;
+            }
+
+            RandomMapOptions options = MakeOptions(playerCities, enemyCities, ocean, seed);
+            options.Title = "随机战役 " + seed;
+            options.FileName = Path.GetFileNameWithoutExtension(target);
+            RandomMapResult result = RandomMapGenerator.Generate(source, options);
+            if (!result.Success)
+            {
+                Console.WriteLine("生成失败：" + result.Error);
+                return 4;
+            }
+
+            string dir = Path.GetDirectoryName(target);
+            if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+            WriteOutcome outcome = FileIo.WriteAtomic(dir, target, result.NewMisBytes, delegate(string tmp)
+            {
+                string e;
+                MisFile check = MisFile.Load(tmp, out e);
+                return check != null && check.Build().SequenceEqual(result.NewMisBytes);
+            });
+            if (!outcome.Ok)
+            {
+                Console.WriteLine("写盘失败：" + outcome.Message);
+                return 5;
+            }
+
+            string error;
+            MisFile loaded = MisFile.Load(target, out error);
+            if (loaded == null)
+            {
+                Console.WriteLine("重读失败：" + error);
+                return 6;
+            }
+            RandomMapCheckResult check2 = RandomMapValidator.Validate(loaded, options, result.PlayerTeam, result.EnemyTeam);
+
+            Console.WriteLine("OK " + target);
+            Console.WriteLine("  size=" + new FileInfo(target).Length + "  W×H=" + loaded.W + "×" + loaded.H +
+                              "  cities=" + loaded.CityCount + "  units=" + loaded.UnitCount +
+                              "  A=t" + loaded.PlayerTeam + "  enemy=t" + result.EnemyTeam);
+            Console.WriteLine("  land/water=" + result.LandCellCount + "/" + result.WaterCellCount +
+                              "  seed=" + result.Seed + "  ocean=" + ocean);
+            Console.WriteLine("  names=" + string.Join("、", result.SampleCityNames));
+            Console.WriteLine("  templates=" + result.TemplateNote);
+            Console.WriteLine("  warnings=" + string.Join(" | ", result.Warnings));
+            Console.WriteLine("  validator=" + (check2.Ok ? "OK" : check2.ErrorText));
+            return check2.Ok ? 0 : 7;
+        }
+
+        // ================= 地形帧导出（--dump-terrain-frames，人工核对 b2 边掩码用） =================
+
+        private static int DumpTerrainFrames(string[] args)
+        {
+            _repo = FindRepoRoot();
+            string outDir = Path.GetFullPath(args[1]);
+            Directory.CreateDirectory(outDir);
+            string mfmPath = Path.Combine(_repo, "out", "game", "data1.mfm");
+            string error;
+            MfmFile mfm = MfmFile.Open(mfmPath, out error);
+            if (mfm == null) { Console.WriteLine("data1.mfm 打开失败：" + error); return 1; }
+
+            string[] paks = { "Terrain_Full", "Terrain_Sea", "Terrain_Earth", "Terrain_Desert", "Terrain_Snow" };
+            foreach (string name in paks)
+            {
+                MfmEntry entry = FindMfmEntry(mfm, name + ".pa1");
+                if (entry == null) { Console.WriteLine("找不到成员 " + name + ".pa1"); continue; }
+                Pa1File pa = Pa1File.Load(mfm.ReadEntry(entry), out error);
+                if (pa == null) { Console.WriteLine(name + " 解析失败：" + error); continue; }
+                Console.WriteLine(string.Format("{0}: {1}x{2} frames={3} bpp={4}",
+                    name, pa.Width, pa.Height, pa.FrameCount, pa.Bpp));
+                SaveMontage(pa, Math.Min(pa.FrameCount, 64), 8, 1, Path.Combine(outDir, name + "_0_63.png"));
+            }
+
+            MfmEntry fullEntry = FindMfmEntry(mfm, "Terrain_Full.pa1");
+            if (fullEntry != null)
+            {
+                Pa1File full = Pa1File.Load(mfm.ReadEntry(fullEntry), out error);
+                if (full != null)
+                {
+                    int[] sel = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 32, 48, 63 };
+                    SaveSelected(full, sel, 5, 3, Path.Combine(outDir, "Full_selected_3x.png"));
+                }
+            }
+            Console.WriteLine("导出目录：" + outDir);
+            return 0;
+        }
+
+        private static MfmEntry FindMfmEntry(MfmFile mfm, string name)
+        {
+            foreach (MfmEntry e in mfm.Entries)
+            {
+                if (string.Equals(e.Name, name, StringComparison.OrdinalIgnoreCase)) return e;
+            }
+            return null;
+        }
+
+        private static Color ToColor(int argb)
+        {
+            int a = (argb >> 24) & 0xFF;
+            int r = (argb >> 16) & 0xFF;
+            int g = (argb >> 8) & 0xFF;
+            int b = argb & 0xFF;
+            if (a == 0) return Color.FromArgb(255, 28, 30, 34); // 透明像素画成底色，便于看边
+            return Color.FromArgb(a, r, g, b);
+        }
+
+        private static void SaveMontage(Pa1File pa, int count, int cols, int scale, string path)
+        {
+            int cellW = pa.Width * scale + 2;
+            int cellH = pa.Height * scale + 16;
+            int rows = (count + cols - 1) / cols;
+            using (var bmp = new Bitmap(cols * cellW, rows * cellH))
+            using (var g = Graphics.FromImage(bmp))
+            {
+                g.Clear(Color.FromArgb(28, 30, 34));
+                using (var font = new Font("Consolas", 8))
+                {
+                    for (int i = 0; i < count; i++)
+                    {
+                        Pa1Frame f = pa.DecodeFrame(i, 1);
+                        if (f == null) continue;
+                        int cx = (i % cols) * cellW + 1;
+                        int cy = (i / cols) * cellH + 14;
+                        for (int y = 0; y < f.Height; y++)
+                        {
+                            for (int x = 0; x < f.Width; x++)
+                            {
+                                Color c = ToColor(f.Argb[y * f.Width + x]);
+                                for (int dy = 0; dy < scale; dy++)
+                                {
+                                    for (int dx = 0; dx < scale; dx++)
+                                    {
+                                        bmp.SetPixel(cx + x * scale + dx, cy + y * scale + dy, c);
+                                    }
+                                }
+                            }
+                        }
+                        g.DrawString(i.ToString(), font, Brushes.White,
+                            (i % cols) * cellW + 1, (i / cols) * cellH);
+                    }
+                }
+                bmp.Save(path, ImageFormat.Png);
+            }
+            Console.WriteLine("saved " + path);
+        }
+
+        private static void SaveSelected(Pa1File pa, int[] frames, int cols, int scale, string path)
+        {
+            int cellW = pa.Width * scale + 4;
+            int cellH = pa.Height * scale + 18;
+            int rows = (frames.Length + cols - 1) / cols;
+            using (var bmp = new Bitmap(cols * cellW, rows * cellH))
+            using (var g = Graphics.FromImage(bmp))
+            {
+                g.Clear(Color.FromArgb(28, 30, 34));
+                using (var font = new Font("Consolas", 10))
+                {
+                    for (int k = 0; k < frames.Length; k++)
+                    {
+                        int i = frames[k];
+                        Pa1Frame f = pa.DecodeFrame(i, 1);
+                        if (f == null) continue;
+                        int cx = (k % cols) * cellW + 2;
+                        int cy = (k / cols) * cellH + 18;
+                        for (int y = 0; y < f.Height; y++)
+                        {
+                            for (int x = 0; x < f.Width; x++)
+                            {
+                                Color c = ToColor(f.Argb[y * f.Width + x]);
+                                for (int dy = 0; dy < scale; dy++)
+                                {
+                                    for (int dx = 0; dx < scale; dx++)
+                                    {
+                                        bmp.SetPixel(cx + x * scale + dx, cy + y * scale + dy, c);
+                                    }
+                                }
+                            }
+                        }
+                        g.DrawString(i.ToString(), font, Brushes.Yellow,
+                            (k % cols) * cellW + 2, (k / cols) * cellH);
+                    }
+                }
+                bmp.Save(path, ImageFormat.Png);
+            }
+            Console.WriteLine("saved " + path);
+        }
+
+        // ================= 随机地图诊断（--probe-random-map，人工排查用） =================
+
+        private static void ProbeRandomMap()
+        {
+            _repo = FindRepoRoot();
+            MisFile source = LoadRandomMapSource("Data_0_0");
+            if (source == null) { Console.WriteLine("out\\game 样本不存在"); return; }
+            RandomMapTemplates templates = RandomMapTemplates.Resolve(source);
+            Console.WriteLine("source=" + source.Slot + " " + source.W + "x" + source.H + " A=t" + source.PlayerTeam +
+                              " cities=" + source.CityCount + " units=" + source.UnitCount);
+            Console.WriteLine("templates: " + templates.Note);
+            Console.WriteLine("inferred: player=t" + templates.PlayerTeam + " enemy=t" + templates.EnemyTeam);
+
+            int[] cityCounts = { 1, 3, 6, 10, 20 };
+            bool[] oceans = { true, false };
+            foreach (int total in cityCounts)
+            {
+                foreach (bool ocean in oceans)
+                {
+                    RandomMapOptions options = MakeOptions(total / 2, total - total / 2, ocean, 12345 + total);
+                    var watch = System.Diagnostics.Stopwatch.StartNew();
+                    RandomMapResult result = RandomMapGenerator.Generate(source, options);
+                    watch.Stop();
+                    if (!result.Success)
+                    {
+                        Console.WriteLine(string.Format("cities={0,-2} ocean={1,-5} FAIL {2,5}ms  {3}",
+                            total, ocean, watch.ElapsedMilliseconds, result.Error));
+                        continue;
+                    }
+                    MisFile mis = MisFile.LoadBytes(result.NewMisBytes, out string error);
+                    int[] b1 = new int[5];
+                    int[] b3 = new int[12];
+                    for (int x = 0; x < mis.W; x++)
+                    {
+                        for (int y = 0; y < mis.H; y++)
+                        {
+                            b1[mis.GetCellByte(x, y, 1)]++;
+                            b3[Math.Min(11, (int)mis.GetCellByte(x, y, 3))]++;
+                        }
+                    }
+                    int land = result.LandCellCount;
+                    int n = land + result.WaterCellCount;
+                    Console.WriteLine(string.Format(
+                        "cities={0,-2} ocean={1,-5} OK {2,5}ms seed={3} land={4:0.0}% 丘={5} 林={6} 河={7} 路={8} 桥={9} 水={10} | b1 农{11} 旱{12} 沙{13} 雪{14} 水{15} | unit={16} names={17} warn={18}",
+                        total, ocean, watch.ElapsedMilliseconds, result.Seed,
+                        100.0 * land / n, b3[5], b3[6], b3[7], b3[8], b3[10], b1[4],
+                        b1[0], b1[1], b1[2], b1[3], b1[4], result.GeneratedUnitCount,
+                        string.Join("、", result.SampleCityNames), result.Warnings.Length));
+                }
+            }
+
+            Console.WriteLine("== capacity probe (40+40) ==");
+            foreach (bool ocean in new[] { true, false })
+            {
+                for (int s = 0; s < 4; s++)
+                {
+                    RandomMapOptions big = MakeOptions(40, 40, ocean, 9000 + s);
+                    RandomMapResult result = RandomMapGenerator.Generate(source, big);
+                    Console.WriteLine("ocean=" + ocean + " seed=" + (9000 + s) + " success=" + result.Success +
+                                      " max=" + result.MaxCityEstimate + " err=" + result.Error);
+                }
+            }
         }
 
         private sealed class SkipException : Exception

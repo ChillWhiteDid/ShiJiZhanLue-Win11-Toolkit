@@ -58,6 +58,16 @@
               </c:IconPresenter>
             </StackPanel>
           </Button>
+          <Button x:Name="RandomMapButton" Style="{StaticResource Button.Base}" Height="28" Padding="10,0"
+                  Margin="14,0,0,0" VerticalAlignment="Center" IsEnabled="False"
+                  Click="RandomMapButton_Click"
+                  ToolTip="以当前任务为模板，在当前游戏目录的 Mission\ 下生成一个新的独立任务（不覆盖已有 .mis，不修改当前任务）">
+            <StackPanel Orientation="Horizontal">
+              <c:IconPresenter Width="14" Height="14" Data="{StaticResource Icon.i-map}"
+                               Stroke="{StaticResource Brush.Text}" />
+              <TextBlock Text="随机地图…" Margin="6,0,0,0" />
+            </StackPanel>
+          </Button>
         </StackPanel>
         <TextBlock x:Name="MissionSub" Style="{StaticResource Text.PageSub}" Margin="0,4,0,0" />
       </StackPanel>

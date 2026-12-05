@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Text;
 using System.Windows;
 using System.Windows.Threading;
@@ -26,6 +26,29 @@ namespace TgsEdit.App
             catch (Exception) { }
 
             Settings = AppSettings.Load();
+
+            // 诊断模式：整图渲染成 PNG（随机地图 / 地形贴图核对用），不弹窗
+            if (RenderMapRunner.IsRenderMap(e.Args))
+            {
+                int renderCode;
+                try
+                {
+                    renderCode = RenderMapRunner.Run(e.Args);
+                }
+                catch (Exception ex)
+                {
+                    try
+                    {
+                        System.IO.File.WriteAllText(
+                            System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "render-crash.log"),
+                            ex.ToString(), new UTF8Encoding(false));
+                    }
+                    catch (Exception) { }
+                    renderCode = 3;
+                }
+                Shutdown(renderCode);
+                return;
+            }
 
             // 自检模式：不弹窗、逐页离屏渲染，按结果返回退出码
             if (SmokeRunner.IsSmoke(e.Args))

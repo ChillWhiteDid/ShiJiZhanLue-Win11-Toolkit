@@ -122,6 +122,26 @@ namespace TgsEdit.Core
             }
         }
 
+        /// <summary>
+        /// 从内存字节构造（不落盘）。用于随机地图生成后的自检与测试；
+        /// 返回的对象 FilePath 为空，其余字段与 <see cref="Load"/> 相同。
+        /// </summary>
+        public static MisFile LoadBytes(byte[] bytes, out string error)
+        {
+            error = null;
+            if (bytes == null) { error = "字节为空"; return null; }
+            var mis = new MisFile
+            {
+                FilePath = null,
+                Group = string.Empty,
+                Slot = string.Empty,
+                Bytes = (byte[])bytes.Clone(),
+                Original = (byte[])bytes.Clone()
+            };
+            if (!mis.Parse(out error)) return null;
+            return mis;
+        }
+
         /// <summary>只读头信息（用于任务列表，不建网格对象）。字段不合法时返回 null。</summary>
         public static MisMissionInfo PeekHeader(string path)
         {
@@ -378,6 +398,102 @@ namespace TgsEdit.Core
             return (byte[])Bytes.Clone();
         }
 
+        /// <summary>
+        /// 以当前文件头为模板，生成一份**全新的** .mis 字节（随机地图生成用，不修改当前对象）：
+        /// - 头 0x10DC 原样复制（保留 7×7 关系矩阵等未知字段）；
+        /// - 写入新标题、玩家阵营、三段文本、城市数/单位数、W/H；
+        /// - 替换网格、城市表、单位表；返回新数组，<see cref="Bytes"/> 不变。
+        /// 尺寸恒等式：0x10DC + grid.Length + cityRecords×100 + unitRecords×0x118。
+        /// </summary>
+        public byte[] BuildNewMission(byte[] grid,
+                                      IList<byte[]> cityRecords,
+                                      IList<byte[]> unitRecords,
+                                      string title,
+                                      string brief, string victory, string defeat,
+                                      uint playerTeam)
+        {
+            if (grid == null) throw new ArgumentNullException("grid");
+            if (W == 0 || H == 0) throw new InvalidOperationException("当前任务没有有效的 W/H");
+            int expectedGrid = (int)(W * H * 5);
+            if (grid.Length != expectedGrid)
+            {
+                throw new ArgumentException("网格长度应为 " + expectedGrid + " 字节（" + W + "×" + H + "×5），实际 " + grid.Length);
+            }
+            if (cityRecords == null) cityRecords = new List<byte[]>();
+            if (unitRecords == null) unitRecords = new List<byte[]>();
+            foreach (byte[] rec in cityRecords)
+            {
+                if (rec == null || rec.Length != CityRecordSize)
+                    throw new ArgumentException("城市记录必须是 " + CityRecordSize + " 字节");
+            }
+            foreach (byte[] rec in unitRecords)
+            {
+                if (rec == null || rec.Length != UnitRecordSize)
+                    throw new ArgumentException("单位记录必须是 0x" + UnitRecordSize.ToString("X") + " 字节");
+            }
+            CheckTextCapacity(title, "任务标题");
+            CheckTextCapacity(brief, "开场介绍");
+            CheckTextCapacity(victory, "胜利介绍");
+            CheckTextCapacity(defeat, "失败介绍");
+
+            int newLength = HeaderSize + grid.Length + cityRecords.Count * CityRecordSize + unitRecords.Count * UnitRecordSize;
+            var next = new byte[newLength];
+            int headerCopy = Math.Min(HeaderSize, Bytes.Length);
+            Array.Copy(Bytes, 0, next, 0, headerCopy);
+
+            WriteTextBlockTo(next, TitleOffset, title);
+            WriteTextBlockTo(next, BriefOffset, brief);
+            WriteTextBlockTo(next, VictoryOffset, victory);
+            WriteTextBlockTo(next, DefeatOffset, defeat);
+            WriteUInt32To(next, PlayerTeamOffset, playerTeam);
+            WriteUInt32To(next, CityCountOffset, (uint)cityRecords.Count);
+            WriteUInt32To(next, UnitCountOffset, (uint)unitRecords.Count);
+            WriteUInt32To(next, WidthOffset, W);
+            WriteUInt32To(next, HeightOffset, H);
+
+            Array.Copy(grid, 0, next, HeaderSize, grid.Length);
+
+            int offset = HeaderSize + grid.Length;
+            foreach (byte[] rec in cityRecords)
+            {
+                Array.Copy(rec, 0, next, offset, CityRecordSize);
+                offset += CityRecordSize;
+            }
+            foreach (byte[] rec in unitRecords)
+            {
+                Array.Copy(rec, 0, next, offset, UnitRecordSize);
+                offset += UnitRecordSize;
+            }
+            return next;
+        }
+
+        private static void CheckTextCapacity(string value, string label)
+        {
+            int bytes = TextCodec.ByteCount(value);
+            if (bytes > TextBlockSize - 1)
+            {
+                throw new ArgumentException(label + "超过 1023 字节（GBK）：" + bytes + " B");
+            }
+        }
+
+        private static void WriteTextBlockTo(byte[] target, int offset, string value)
+        {
+            Array.Clear(target, offset, TextBlockSize);
+            if (string.IsNullOrEmpty(value)) return;
+            byte[] encoded = TextCodec.Encode(value);
+            int n = Math.Min(encoded.Length, TextBlockSize - 1);
+            Array.Copy(encoded, 0, target, offset, n);
+            target[offset + n] = 0;
+        }
+
+        private static void WriteUInt32To(byte[] target, int offset, uint value)
+        {
+            target[offset] = (byte)value;
+            target[offset + 1] = (byte)(value >> 8);
+            target[offset + 2] = (byte)(value >> 16);
+            target[offset + 3] = (byte)(value >> 24);
+        }
+
         // ================= 单元格（5 字节） =================
 
         public int CellOffset(int x, int y)
@@ -508,6 +624,16 @@ namespace TgsEdit.Core
         public uint GetCityX(int index) { return GetCityField(index, 0x24); }
         public uint GetCityY(int index) { return GetCityField(index, 0x28); }
         public uint GetCityBuilding(int index, int slot) { return GetCityField(index, 0x44 + slot * 4); }
+
+        /// <summary>复制一条城市记录（100 B），随机地图生成时作模板用。</summary>
+        public byte[] GetCityRecord(int index)
+        {
+            int off = CityOffset(index);
+            if (off < 0) return null;
+            var record = new byte[CityRecordSize];
+            Array.Copy(Bytes, off, record, 0, CityRecordSize);
+            return record;
+        }
 
         public void SetCityOwner(int index, uint value) { SetCityField(index, 0x20, value); }
         public void SetCityX(int index, uint value) { SetCityField(index, 0x24, value); }

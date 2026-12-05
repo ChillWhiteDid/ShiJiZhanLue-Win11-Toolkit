@@ -12,4 +12,9 @@
     <ProjectReference Include="..\..\src\TgsEdit.Core\TgsEdit.Core.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- 仅诊断命令 dump-terrain-frames 用（导出地形帧做人工核对），测试本体不依赖 UI -->
+    <Reference Include="System.Drawing" />
+  </ItemGroup>
+
 </Project>

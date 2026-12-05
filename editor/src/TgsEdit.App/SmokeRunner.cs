@@ -542,6 +542,50 @@ namespace TgsEdit.App
                 {
                     errors.Add("写入确认对话框失败：" + Describe(ex));
                 }
+
+                // 随机地图对话框（新建独立任务）：渲染一次，确认表单/摘要可用（只预览，不写盘）。
+                try
+                {
+                    if (window.ViewModel.Game == null)
+                    {
+                        sb.AppendLine("dialog SKIP : random-map-dialog（未打开游戏目录）");
+                    }
+                    else
+                    {
+                        string listError;
+                        var missionList = MisFile.ListMissions(window.ViewModel.Game, out listError);
+                        if (missionList.Count == 0)
+                            throw new InvalidOperationException("游戏目录里没有可载入的 .mis：" + (listError ?? ""));
+                        string loadError;
+                        MisFile src = MisFile.Load(missionList[0].FilePath, out loadError);
+                        if (src == null) throw new InvalidOperationException("载入样例任务失败：" + loadError);
+                        var rmDialog = new Dialogs.RandomMapDialog(src, window.ViewModel.Game) { Owner = window };
+                        rmDialog.Show();
+                        Pump();
+                        rmDialog.UpdateLayout();
+                        var genButton = FindByName(rmDialog, "GenerateButton") as Button;
+                        if (genButton == null) throw new InvalidOperationException("找不到「生成并保存新任务」按钮");
+                        if (!genButton.IsEnabled) errors.Add("随机地图对话框：默认参数下「生成并保存新任务」不可用");
+                        var summary = FindByName(rmDialog, "SummaryText") as TextBlock;
+                        if (summary == null || string.IsNullOrEmpty(summary.Text) || summary.Text.Contains("生成失败"))
+                            errors.Add("随机地图对话框：摘要为空或生成预览失败");
+                        int rw = (int)Math.Ceiling(rmDialog.ActualWidth);
+                        int rh = (int)Math.Ceiling(rmDialog.ActualHeight);
+                        if (rw <= 0 || rh <= 0) throw new InvalidOperationException("随机地图对话框尺寸非法");
+                        var rrtb = new RenderTargetBitmap(rw, rh, 96, 96, PixelFormats.Pbgra32);
+                        rrtb.Render(rmDialog);
+                        var renc = new PngBitmapEncoder();
+                        renc.Frames.Add(BitmapFrame.Create(rrtb));
+                        string rpng = Path.Combine(outDir, "smoke-random-map-dialog.png");
+                        using (var fs = new FileStream(rpng, FileMode.Create, FileAccess.Write)) renc.Save(fs);
+                        rmDialog.Close();
+                        sb.AppendLine("dialog OK : random-map-dialog  " + rw + "x" + rh + "  → " + Path.GetFileName(rpng));
+                    }
+                }
+                catch (Exception ex)
+                {
+                    errors.Add("随机地图对话框失败：" + Describe(ex));
+                }
             }
             catch (Exception ex)
             {

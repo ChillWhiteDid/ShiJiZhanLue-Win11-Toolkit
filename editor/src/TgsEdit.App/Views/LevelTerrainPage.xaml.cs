@@ -11,6 +11,7 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using TgsEdit.App.Controls;
+using TgsEdit.App.Dialogs;
 using TgsEdit.App.Services;
 using TgsEdit.Core;
 
@@ -344,6 +345,7 @@ namespace TgsEdit.App.Views
             TabTerrainCount.Text = _mis.CellCount.ToString("N0", CultureInfo.CurrentCulture);
             TabCitiesCount.Text = _mis.CityCount.ToString();
             TabUnitsCount.Text = _mis.UnitCount.ToString();
+            if (RandomMapButton != null) RandomMapButton.IsEnabled = true;
         }
 
         private void ShowEmpty(string message)
@@ -360,6 +362,7 @@ namespace TgsEdit.App.Views
             TabTerrainCount.Text = string.Empty;
             TabCitiesCount.Text = string.Empty;
             TabUnitsCount.Text = string.Empty;
+            if (RandomMapButton != null) RandomMapButton.IsEnabled = false;
             DirtyText.Text = string.Empty;
             WriteButton.IsEnabled = false;
             RevertButton.IsEnabled = false;
@@ -1128,6 +1131,57 @@ namespace TgsEdit.App.Views
                 });
             }
             ShowOptions(MissionButton, items, 420, true);
+        }
+
+        // ================= 随机地图（新建独立任务） =================
+
+        /// <summary>
+        /// 以当前任务为模板生成新的 Mission\&lt;名&gt;.mis：
+        /// 只读当前任务；写盘只允许新建（已存在则拒绝）；成功后刷新任务列表并打开新任务。
+        /// 当前任务的未保存改动在切换前按现有 IConfirmLeave 规则确认（不静默丢弃）。
+        /// </summary>
+        private void RandomMapButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (_mis == null) return;
+            if (Shell == null || Shell.Game == null)
+            {
+                MessageBox.Show(Window.GetWindow(this), "没有打开游戏目录，无法确定 Mission\\ 写盘位置。", "随机地图",
+                    MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+            if (!ConfirmDiscardDirty("生成并打开新任务")) return;
+
+            var dialog = new RandomMapDialog(_mis, Shell.Game) { Owner = Window.GetWindow(this) };
+            if (dialog.ShowDialog() != true) return;
+
+            string error;
+            _missions = MisFile.ListMissions(Shell.Game, out error);
+            MisMissionInfo info = null;
+            foreach (MisMissionInfo m in _missions)
+            {
+                if (string.Equals(m.FilePath, dialog.GeneratedPath, StringComparison.OrdinalIgnoreCase))
+                {
+                    info = m;
+                    break;
+                }
+            }
+            if (info == null)
+            {
+                MessageBox.Show(Window.GetWindow(this),
+                    "新任务已写入：" + dialog.GeneratedPath + "\n\n但任务列表刷新失败，请用「重载」或重新进入本页。",
+                    "随机地图", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+
+            LoadMission(info);
+            MessageBox.Show(Window.GetWindow(this),
+                "已生成并打开新任务：\n\n" +
+                info.DisplayName + "\n" + dialog.GeneratedPath + "\n\n" +
+                "当前旧任务没有被修改；新任务已出现在游戏「独立战场」列表中。\n\n" +
+                "胜负规则（引擎固定，本工具未修改）：\n" +
+                "· 所有敌对阵营“存活单位 0 且城市 0”才胜利；敌城必须处理；\n" +
+                "· 我方单位/城市都为 0 会判负。",
+                "随机地图", MessageBoxButton.OK, MessageBoxImage.Information);
         }
 
         // ================= 检查器 =================
