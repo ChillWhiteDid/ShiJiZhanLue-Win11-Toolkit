@@ -1,4 +1,4 @@
-using System.Windows;
+﻿using System.Windows;
 using TgsEdit.App.Infrastructure;
 
 namespace TgsEdit.App.Views
@@ -13,7 +13,7 @@ namespace TgsEdit.App.Views
 
         public override string TitleBarFile { get { return "关于"; } }
         public override string StatusLeft { get { return "世纪战略 · 数据编辑器"; } }
-        public override string StatusMid { get { return "版本 2.3 · WPF / net48"; } }
+        public override string StatusMid { get { return "版本 2.4 · WPF / net48"; } }
         public override string StatusExtra { get { return "只读介绍页"; } }
         public override string StatusDotText { get { return "就绪"; } }
         public override bool StatusDotVisible { get { return true; } }

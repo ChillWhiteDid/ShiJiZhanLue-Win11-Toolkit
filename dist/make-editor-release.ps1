@@ -4,7 +4,7 @@
   dist\ShiJiZhanLue-Editor-vX.Y.zip + SHA256SUMS-editor.txt
 
   用法：
-    powershell -NoProfile -ExecutionPolicy Bypass -File dist\make-editor-release.ps1 -Version 2.3
+    powershell -NoProfile -ExecutionPolicy Bypass -File dist\make-editor-release.ps1 -Version 2.4
 
   前置：
     - 已运行 build\build-editor.bat（editor\src\TgsEdit.App\bin\Release\net48 下产物存在）；

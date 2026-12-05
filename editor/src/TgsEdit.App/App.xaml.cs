@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Text;
 using System.Windows;
 using System.Windows.Threading;
@@ -13,7 +13,7 @@ namespace TgsEdit.App
     public partial class App : Application
     {
         /// <summary>应用版本（展示/发布用，与 tag 保持一致）。</summary>
-        public const string AppVersion = "2.3";
+        public const string AppVersion = "2.4";
 
         /// <summary>用户设置（%APPDATA%\TgsEdit\settings.json）。</summary>
         public static AppSettings Settings { get; private set; }
