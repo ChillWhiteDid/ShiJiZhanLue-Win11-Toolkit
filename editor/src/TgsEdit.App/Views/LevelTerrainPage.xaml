@@ -677,12 +677,24 @@
                       <ColumnDefinition Width="*" />
                     </Grid.ColumnDefinitions>
                     <TextBlock Grid.Column="0" Text="队伍" Style="{StaticResource FieldLabel}" Width="56" />
-                    <StackPanel Grid.Column="1" Orientation="Horizontal">
-                      <Border x:Name="UnitTeamSwatch" Width="10" Height="10" CornerRadius="2"
-                              Background="{StaticResource Brush.TeamNeutral}" VerticalAlignment="Center" />
-                      <TextBox x:Name="UnitTeamBox" Style="{StaticResource Input.Text}" Width="52"
-                               Margin="7,0,0,0" TextAlignment="Right" Tag="team"
-                               LostFocus="UnitField_LostFocus" KeyDown="UnitField_KeyDown" ToolTip="队伍编号 0–6" />
+                    <StackPanel Grid.Column="1">
+                      <Button x:Name="UnitTeamButton" Style="{StaticResource SelectButton}" Click="UnitTeam_Click">
+                        <Grid>
+                          <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                          </Grid.ColumnDefinitions>
+                          <Border Grid.Column="0" x:Name="UnitTeamSwatch" Width="10" Height="10"
+                                  CornerRadius="2" Background="{StaticResource Brush.TeamNeutral}"
+                                  VerticalAlignment="Center" Margin="0,0,7,0" />
+                          <TextBlock Grid.Column="1" x:Name="UnitTeamText" VerticalAlignment="Center" Text="—" />
+                          <TextBlock Grid.Column="2" Text="▾" Margin="6,0,0,0" VerticalAlignment="Center"
+                                     Foreground="{StaticResource Brush.Text3}" />
+                        </Grid>
+                      </Button>
+                      <TextBlock x:Name="UnitTeamHint" FontSize="10" Foreground="{StaticResource Brush.Text3}"
+                                 TextWrapping="Wrap" Margin="0,3,0,0" />
                     </StackPanel>
                   </Grid>
                   <Grid Margin="0,0,0,8">
@@ -692,7 +704,8 @@
                     </Grid.ColumnDefinitions>
                     <TextBlock Grid.Column="0" Text="部队名" Style="{StaticResource FieldLabel}" Width="56" />
                     <TextBox Grid.Column="1" x:Name="UnitNameBox" Style="{StaticResource Input.Text}"
-                             Tag="name" LostFocus="UnitField_LostFocus" KeyDown="UnitField_KeyDown" />
+                             Tag="name" LostFocus="UnitField_LostFocus" KeyDown="UnitField_KeyDown"
+                             ToolTip="部队名 +0x18（32 B）；留空时游戏按组/单位/变体自动生成（FUN_0043EA70）" />
                   </Grid>
                   <Grid Margin="0,0,0,8">
                     <Grid.ColumnDefinitions>
@@ -701,13 +714,33 @@
                     </Grid.ColumnDefinitions>
                     <TextBlock Grid.Column="0" Text="指挥官" Style="{StaticResource FieldLabel}" Width="56" />
                     <TextBox Grid.Column="1" x:Name="UnitCommanderBox" Style="{StaticResource Input.Text}"
-                             Tag="commander" LostFocus="UnitField_LostFocus" KeyDown="UnitField_KeyDown" />
+                             Tag="commander" LostFocus="UnitField_LostFocus" KeyDown="UnitField_KeyDown"
+                             ToolTip="指挥官名 +0x38（32 B GBK）。非空：构造器 lstrcpyA 到对象 +0x44；留空：从姓氏/名字表随机生成 2~3 字名。五角星/军官面板来自运行时军官对象：unit+0x1EC 临时指向它，应用时 FUN_004323A0 把数据合并进单位字段并清零指针；.mis 只存名字。" />
                   </Grid>
                   <TextBlock Text="7 项属性" FontSize="11" Foreground="{StaticResource Brush.Text2}" Margin="0,4,0,4" />
-                  <UniformGrid x:Name="UnitAttrGrid" Columns="4" Margin="0,0,0,6" />
-                  <TextBlock Text="15 个战术标志（点选切换 0/1）" FontSize="11"
+                  <TextBlock x:Name="UnitAttrHint" FontSize="10" Foreground="{StaticResource Brush.Text3}"
+                             TextWrapping="Wrap" Margin="0,0,0,5"
+                             Text="REA：7 项写入对象 +0x11C..+0x134；图2 面板当前兵力/士气/训练均为 99，对应本记录的 3 个 99 属性（[推断]）；经验 0、维护 100、装甲 1 来自其他字段，逐项名称仍未定（R8）。" />
+                  <UniformGrid x:Name="UnitAttrGrid" Columns="3" Margin="0,0,0,6" />
+                  <TextBlock Text="8 个游戏战术（点选切换 0/1）" FontSize="11"
                              Foreground="{StaticResource Brush.Text2}" Margin="0,4,0,4" />
-                  <UniformGrid x:Name="UnitFlagGrid" Columns="8" />
+                  <TextBlock x:Name="UnitFlagHint" FontSize="10" Foreground="{StaticResource Brush.Text3}"
+                             TextWrapping="Wrap" Margin="0,0,0,5"
+                             Text="REA：游戏只显示/读取前 8 个战术评分开关（FUN_00402C60）；具体行为为 [推断]（悬停看说明），9–15 为保留 dword，界面不展示、数据原样保留。" />
+                  <UniformGrid x:Name="UnitFlagGrid" Columns="4" />
+                  <Grid Margin="0,6,0,0">
+                    <Grid.ColumnDefinitions>
+                      <ColumnDefinition Width="Auto" />
+                      <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <Button x:Name="UnitFlagsAllButton" Style="{StaticResource Button.Ghost}" Height="22" Padding="8,0"
+                            Click="UnitFlagsAll_Click">
+                      <TextBlock x:Name="UnitFlagsAllText" FontSize="11" Text="一键全选" />
+                    </Button>
+                    <TextBlock x:Name="UnitFlagCountText" Grid.Column="1" FontSize="10"
+                               Foreground="{StaticResource Brush.Text3}" VerticalAlignment="Center"
+                               Margin="8,0,0,0" Text="0 / 8" />
+                  </Grid>
                 </StackPanel>
               </StackPanel>
             </StackPanel>

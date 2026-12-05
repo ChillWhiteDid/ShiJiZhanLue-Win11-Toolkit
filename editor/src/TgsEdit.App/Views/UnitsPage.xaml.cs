@@ -685,7 +685,7 @@ namespace TgsEdit.App.Views
             DamageGrid.Children.Clear();
             DamageGrid.Children.Add(CellText("目标域 →", true));
             for (int d = 0; d < 5; d++) DamageGrid.Children.Add(CellText(DomainNames[d], true));
-            DamageGrid.Children.Add(CellText("装", true));
+            DamageGrid.Children.Add(CellText("袭", true));
             for (int d = 0; d < 5; d++) DamageGrid.Children.Add(FieldBox(enabled, 0x80 + d * 4));
             DamageGrid.Children.Add(CellText("防", true));
             for (int d = 0; d < 5; d++) DamageGrid.Children.Add(FieldBox(enabled, 0x94 + d * 4));

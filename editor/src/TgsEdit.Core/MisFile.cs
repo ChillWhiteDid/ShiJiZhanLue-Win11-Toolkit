@@ -306,6 +306,14 @@ namespace TgsEdit.Core
             }
         }
 
+        /// <summary>用一份完整字节快照恢复（撤销/重做单位结构编辑用）；原读入副本不变。</summary>
+        public void RestoreBytes(byte[] bytes)
+        {
+            if (bytes == null) return;
+            Bytes = (byte[])bytes.Clone();
+            UnitCount = BitConverter.ToUInt32(Bytes, UnitCountOffset);
+        }
+
         /// <summary>是否与读入时完全一致。</summary>
         public bool IsDirty
         {

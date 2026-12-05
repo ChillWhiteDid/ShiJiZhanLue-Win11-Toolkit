@@ -253,8 +253,8 @@
                     <ColumnDefinition Width="Auto" />
                   </Grid.ColumnDefinitions>
                   <StackPanel Grid.Column="0" Orientation="Horizontal">
-                    <TextBlock Text="装 / 防（按目标域）" Style="{StaticResource Text.PanelTitle}" />
-                    <TextBlock Text="+0x80 装（攻击） / +0x94 防（防御）" Style="{StaticResource Text.PanelMeta}" Margin="8,0,0,0" />
+                    <TextBlock Text="袭 / 防（按目标域）" Style="{StaticResource Text.PanelTitle}" />
+                    <TextBlock Text="+0x80 袭（攻击） / +0x94 防（防御）" Style="{StaticResource Text.PanelMeta}" Margin="8,0,0,0" />
                   </StackPanel>
                   <TextBlock Grid.Column="2" Text="空 = 打不到" Style="{StaticResource Text.Hint}" />
                 </Grid>

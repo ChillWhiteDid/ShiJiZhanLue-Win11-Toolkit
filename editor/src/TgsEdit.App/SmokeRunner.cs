@@ -247,6 +247,7 @@ namespace TgsEdit.App
                             int ux = (int)pageMis.GetUnitX(0);
                             int uy = (int)pageMis.GetUnitY(0);
                             click.Invoke(page, new object[] { map, new Controls.CellEventArgs(ux, uy) });
+                            if (dragEnd != null) dragEnd.Invoke(page, new object[] { map, new Controls.CellEventArgs(ux, uy) });
                             Pump();
                             window.UpdateLayout();
                             var unitBody = FindByName(window, "UnitBody") as FrameworkElement;
@@ -289,6 +290,109 @@ namespace TgsEdit.App
                                 if (popup != null) popup.IsOpen = false;
                             }
 
+                            // 队伍下拉：0–6 共 7 项，其中应有「我方」标记。
+                            MethodInfo teamClick = typeof(LevelTerrainPage).GetMethod("UnitTeam_Click", BindingFlags.Instance | BindingFlags.NonPublic);
+                            var teamButton = FindByName(window, "UnitTeamButton") as Button;
+                            if (teamClick != null && teamButton != null)
+                            {
+                                teamClick.Invoke(page, new object[] { teamButton, new RoutedEventArgs() });
+                                Pump();
+                                FieldInfo popupField = typeof(LevelTerrainPage).GetField("OptionPopup", BindingFlags.Instance | BindingFlags.NonPublic);
+                                FieldInfo optionListField = typeof(LevelTerrainPage).GetField("OptionList", BindingFlags.Instance | BindingFlags.NonPublic);
+                                var popup = popupField != null ? popupField.GetValue(page) as Popup : null;
+                                var optionList = optionListField != null ? optionListField.GetValue(page) as Panel : null;
+                                if (popup == null || !popup.IsOpen || optionList == null || optionList.Children.Count != 7)
+                                    errors.Add("队伍下拉未列出 7 个阵营");
+                                if (popup != null) popup.IsOpen = false;
+                            }
+
+                            MethodInfo undoUnit = typeof(LevelTerrainPage).GetMethod("Undo", BindingFlags.Instance | BindingFlags.NonPublic);
+                            MethodInfo redoUnit = typeof(LevelTerrainPage).GetMethod("Redo", BindingFlags.Instance | BindingFlags.NonPublic);
+                            FieldInfo selUnitField = typeof(LevelTerrainPage).GetField("_selUnit", BindingFlags.Instance | BindingFlags.NonPublic);
+                            int selUnit = selUnitField != null ? (int)selUnitField.GetValue(page) : -1;
+
+                            // 一键全选：设置后单位标志应全开/全关，且能被撤销/重做。
+                            MethodInfo flagsAll = typeof(LevelTerrainPage).GetMethod("UnitFlagsAll_Click", BindingFlags.Instance | BindingFlags.NonPublic);
+                            var flagsButton = FindByName(window, "UnitFlagsAllButton") as Button;
+                            if (flagsAll != null && flagsButton != null && selUnit >= 0 && undoUnit != null && redoUnit != null)
+                            {
+                                var flagGrid = FindByName(window, "UnitFlagGrid") as Panel;
+                                if (flagGrid == null || flagGrid.Children.Count != 8)
+                                    errors.Add("战术标志区应只显示游戏读取的 8 个战术");
+                                int oldCount = 0;
+                                for (int i = 0; i < 8; i++) if (pageMis.GetUnitFlag(selUnit, i) != 0) oldCount++;
+                                flagsAll.Invoke(page, new object[] { flagsButton, new RoutedEventArgs() });
+                                int newCount = 0;
+                                for (int i = 0; i < 8; i++) if (pageMis.GetUnitFlag(selUnit, i) != 0) newCount++;
+                                if (newCount == oldCount) errors.Add("战术标志一键全选没有改变标志");
+                                undoUnit.Invoke(page, null);
+                                int undoCount = 0;
+                                for (int i = 0; i < 8; i++) if (pageMis.GetUnitFlag(selUnit, i) != 0) undoCount++;
+                                if (undoCount != oldCount) errors.Add("战术标志全选无法撤销");
+                                redoUnit.Invoke(page, null);
+                                undoUnit.Invoke(page, null);
+                                Pump();
+                            }
+
+                            // 悬停单位：按游戏面板 20 项生成 tooltip。
+                            MethodInfo hover = typeof(LevelTerrainPage).GetMethod("Map_CellHovered", BindingFlags.Instance | BindingFlags.NonPublic);
+                            if (hover != null)
+                            {
+                                hover.Invoke(page, new object[] { map, new Controls.CellEventArgs(ux, uy) });
+                                Pump();
+                                FieldInfo tipField = typeof(LevelTerrainPage).GetField("_unitTip", BindingFlags.Instance | BindingFlags.NonPublic);
+                                var tip = tipField != null ? tipField.GetValue(page) as ToolTip : null;
+                                if (tip == null || !tip.IsOpen || tip.Content == null)
+                                    errors.Add("鼠标悬停单位没有显示 20 项数据 tooltip");
+                                else
+                                {
+                                    var tipRoot = tip.Content as FrameworkElement;
+                                    if (tipRoot != null)
+                                    {
+                                        tipRoot.Measure(new Size(500, 400));
+                                        tipRoot.Arrange(new Rect(tipRoot.DesiredSize));
+                                        tipRoot.UpdateLayout();
+                                        var trtb = new RenderTargetBitmap((int)Math.Ceiling(tipRoot.ActualWidth),
+                                            (int)Math.Ceiling(tipRoot.ActualHeight), 96, 96, PixelFormats.Pbgra32);
+                                        trtb.Render(tipRoot);
+                                        var tenc = new PngBitmapEncoder();
+                                        tenc.Frames.Add(BitmapFrame.Create(trtb));
+                                        string tp = Path.Combine(outDir, "smoke-level-terrain-unit-tip.png");
+                                        using (var tfs = new FileStream(tp, FileMode.Create, FileAccess.Write)) tenc.Save(tfs);
+                                        sb.AppendLine("page OK : level-terrain-unit-tip  悬停单位数据  → " + Path.GetFileName(tp));
+                                    }
+                                    tip.IsOpen = false;
+                                }
+                            }
+
+                            // 拖动单位：按下单位后拖到空格，坐标应变化；撤销恢复。
+                            MethodInfo unitDrag = typeof(LevelTerrainPage).GetMethod("Map_CellDragged", BindingFlags.Instance | BindingFlags.NonPublic);
+                            MethodInfo unitDragEnd = typeof(LevelTerrainPage).GetMethod("Map_CellDragEnded", BindingFlags.Instance | BindingFlags.NonPublic);
+                            if (unitDrag != null && unitDragEnd != null && undoUnit != null)
+                            {
+                                int tx = -1, ty = -1;
+                                for (int y = 0; y < pageMis.H && tx < 0; y++)
+                                    for (int x = 0; x < pageMis.W; x++)
+                                        if (!pageMis.HasUnitAt((uint)x, (uint)y)) { tx = x; ty = y; break; }
+                                if (tx >= 0)
+                                {
+                                    int dragUnit = selUnit >= 0 ? selUnit : 0;
+                                    uint oldX = pageMis.GetUnitX(dragUnit);
+                                    uint oldY = pageMis.GetUnitY(dragUnit);
+                                    click.Invoke(page, new object[] { map, new Controls.CellEventArgs(ux, uy) });
+                                    unitDrag.Invoke(page, new object[] { map, new Controls.CellEventArgs(tx, ty) });
+                                    unitDragEnd.Invoke(page, new object[] { map, new Controls.CellEventArgs(tx, ty) });
+                                    Pump();
+                                    if (pageMis.GetUnitX(dragUnit) != (uint)tx || pageMis.GetUnitY(dragUnit) != (uint)ty)
+                                        errors.Add("拖动单位没有写到新坐标");
+                                    undoUnit.Invoke(page, null);
+                                    Pump();
+                                    if (pageMis.GetUnitX(dragUnit) != oldX || pageMis.GetUnitY(dragUnit) != oldY)
+                                        errors.Add("拖动单位无法撤销");
+                                    sb.AppendLine("unit drag OK : 选中单位拖动到空格 / 撤销");
+                                }
+                            }
+
                             // 单位刷：开启 → 点空格 → 单位数 +1 → 关闭并回滚，确认不是只画了按钮。
                             var unitBrushButton = FindByName(window, "UnitBrushButton") as Button;
                             MethodInfo brushToggle = typeof(LevelTerrainPage).GetMethod("UnitBrushToggle_Click", BindingFlags.Instance | BindingFlags.NonPublic);
@@ -324,9 +428,18 @@ namespace TgsEdit.App
                                 addUnitClick.Invoke(page, new object[] { unitAddButton, new RoutedEventArgs() });
                                 if ((int)pageMis.UnitCount != before + 1)
                                     errors.Add("地图单位「新增」按钮未增加单位");
-                                pageMis.RemoveUnit(before);
+                                if (undoUnit != null && redoUnit != null)
+                                {
+                                    undoUnit.Invoke(page, null);
+                                    if ((int)pageMis.UnitCount != before) errors.Add("单位新增无法撤销");
+                                    redoUnit.Invoke(page, null);
+                                    if ((int)pageMis.UnitCount != before + 1) errors.Add("单位新增无法重做");
+                                    undoUnit.Invoke(page, null);
+                                }
+                                else pageMis.RemoveUnit(before);
                                 if (refreshAll != null) refreshAll.Invoke(page, null);
                                 Pump();
+                                sb.AppendLine("unit edit OK : 队伍下拉 / 战术全选 / 悬停 / 撤销重做");
                             }
                         }
                     }

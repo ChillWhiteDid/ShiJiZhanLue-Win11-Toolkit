@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -29,6 +30,55 @@ namespace TgsEdit.App.Views
             Select
         }
 
+        // 游戏战术面板只显示/读取前 8 个战术开关；9–15 是同一 15-dword 区的保留项，界面不展示。
+        private static readonly string[] TacticFlagNames =
+        {
+            "阵地", "突击", "推进", "诱敌", "牵制", "迂回", "骚扰", "心理"
+        };
+
+        // 效果说明：REA 只确认这些 dword 是 FUN_00402C60 的战术评分开关；具体行为按名称与评分表 [推断]。
+        private static readonly string[] TacticFlagEffects =
+        {
+            "阵地：AI 评分偏向驻守、利用防御地形保持战线（[推断]）。",
+            "突击：AI 评分偏向主动攻击当前可打击目标（[推断]）。",
+            "推进：AI 评分偏向向敌方/目标方向推进（[推断]）。",
+            "诱敌：AI 评分偏向把敌方引向不利位置（[推断]）。",
+            "牵制：AI 评分偏向黏住敌军、限制其行动（[推断]）。",
+            "迂回：AI 评分偏向绕行/侧翼接近目标（[推断]）。",
+            "骚扰：AI 评分偏向低风险远程骚扰与消耗（[推断]）。",
+            "心理：第 8 战术开关；REA FUN_00402C60 公式为「得分 = 随机基准 + 0x19B − 4 × 目标+0x128」，再按目标动作码查表修正；最高分且 >0 时选中战术 8。目标 +0x128 越低越容易被心理战术选中（[观察]；属性名称仍为推测）。"
+        };
+
+        // 7 个属性没有全部定名：确定/高置信的候选加「（推测）」，其余按顺序保留属性N。
+        private static readonly string[] UnitAttrNames =
+        {
+            "属性1",
+            "属性2",
+            "当前兵力（推测）",
+            "士气（推测）",
+            "训练（推测）",
+            "属性6",
+            "属性7"
+        };
+
+        private static readonly string[] UnitPanelLabels =
+        {
+            "机动力", "侦察力", "袭步兵", "防步兵",
+            "载油量", "探空力", "袭车辆", "防车辆",
+            "载弹量", "反潜力", "袭飞机", "防飞机",
+            "总射程", "生存力", "袭舰船", "防舰船",
+            "隐蔽力", "杀伤力", "袭潜艇", "防潜艇"
+        };
+
+        private static readonly int[] UnitPanelOffsets =
+        {
+            0x58, 0x6C, 0x80, 0x94,
+            0x5C, 0x70, 0x84, 0x98,
+            0x60, 0x74, 0x88, 0x9C,
+            0x64, 0x78, 0x8C, 0xA0,
+            0x68, 0x7C, 0x90, 0xA4
+        };
+
         private sealed class OptionItem
         {
             public string Title;
@@ -49,6 +99,10 @@ namespace TgsEdit.App.Views
         private sealed class EditGroup
         {
             public readonly List<CellEdit> Edits = new List<CellEdit>();
+
+            /// <summary>单位结构/字段编辑的整文件快照（Before/After 同时非空）。</summary>
+            public byte[] BeforeAll;
+            public byte[] AfterAll;
         }
 
         private MisFile _mis;
@@ -75,6 +129,9 @@ namespace TgsEdit.App.Views
         private int _selUnit = -1;
         private int _unitBrushTemplate = -1;
         private bool _unitBrushActive;
+        private bool _unitDragging;
+        private byte[] _unitDragBefore;
+        private bool _unitDragMoved;
         private bool _suppressUnitUi;
         private readonly List<TextBox> _unitAttrBoxes = new List<TextBox>();
         private RenFile _ren;
@@ -82,6 +139,8 @@ namespace TgsEdit.App.Views
         private bool _mfmTried;
         private readonly Dictionary<string, Pa1File> _pa1Cache = new Dictionary<string, Pa1File>(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, BitmapSource> _variantThumbs = new Dictionary<string, BitmapSource>(StringComparer.OrdinalIgnoreCase);
+        private ToolTip _unitTip;
+        private int _unitTipUnit = -1;
 
 
         public bool ConfirmLeave(string action)
@@ -315,6 +374,8 @@ namespace TgsEdit.App.Views
 
         private void RefreshAll()
         {
+            if (_mis == null) _selUnit = -1;
+            else if (_selUnit >= _mis.UnitCount) _selUnit = (int)_mis.UnitCount - 1;
             UpdateDirty();
             UpdateInspector();
             UpdateHistogram();
@@ -343,6 +404,7 @@ namespace TgsEdit.App.Views
         private void Map_CellClicked(object sender, CellEventArgs e)
         {
             if (_mis == null) return;
+            CloseUnitHoverTip();
 
             if (_unitBrushActive)
             {
@@ -372,11 +434,33 @@ namespace TgsEdit.App.Views
             // 默认：只选中单元格，不刷写
             SelectCell(e.X, e.Y);
             SelectUnitAtCell(e.X, e.Y);
+            if (_selUnit >= 0)
+            {
+                _unitDragging = true;
+                _unitDragMoved = false;
+                _unitDragBefore = _mis.Build();
+                CloseUnitHoverTip();
+            }
         }
 
         private void Map_CellDragged(object sender, CellEventArgs e)
         {
             if (_mis == null) return;
+            if (_unitDragging)
+            {
+                if (_unitDragBefore == null || _selUnit < 0 || _selUnit >= _mis.UnitCount) return;
+                if (_mis.HasUnitAt((uint)e.X, (uint)e.Y)) return;
+                if (_mis.GetUnitX(_selUnit) == (uint)e.X && _mis.GetUnitY(_selUnit) == (uint)e.Y) return;
+                _mis.SetUnitX(_selUnit, (uint)e.X);
+                _mis.SetUnitY(_selUnit, (uint)e.Y);
+                _unitDragMoved = true;
+                SelectCell(e.X, e.Y);
+                CloseUnitHoverTip();
+                UpdateDirty();
+                Map.InvalidateVisual();
+                MiniMap.InvalidateVisual();
+                return;
+            }
             if (_unitBrushActive)
             {
                 AddUnitFromBrush(e.X, e.Y);
@@ -391,6 +475,20 @@ namespace TgsEdit.App.Views
 
         private void Map_CellDragEnded(object sender, CellEventArgs e)
         {
+            if (_unitDragging)
+            {
+                bool moved = _unitDragMoved;
+                byte[] before = _unitDragBefore;
+                _unitDragging = false;
+                _unitDragMoved = false;
+                _unitDragBefore = null;
+                if (moved && before != null)
+                {
+                    PushUnitSnapshot(before);
+                    AfterUnitEdit();
+                }
+                return;
+            }
             if (_unitBrushActive) return;
             CommitStroke();
         }
@@ -427,6 +525,25 @@ namespace TgsEdit.App.Views
             _stroke = null;
             if (group == null || group.Edits.Count == 0) return;
             _undo.Push(group);
+            _redo.Clear();
+            UpdateDirty();
+        }
+
+        private static bool BytesEqual(byte[] a, byte[] b)
+        {
+            if (ReferenceEquals(a, b)) return true;
+            if (a == null || b == null || a.Length != b.Length) return false;
+            for (int i = 0; i < a.Length; i++) if (a[i] != b[i]) return false;
+            return true;
+        }
+
+        /// <summary>把一次单位结构/字段编辑记进同一套撤销栈（整文件快照）。</summary>
+        private void PushUnitSnapshot(byte[] before)
+        {
+            if (_mis == null || before == null) return;
+            byte[] after = _mis.Build();
+            if (BytesEqual(before, after)) return;
+            _undo.Push(new EditGroup { BeforeAll = before, AfterAll = after });
             _redo.Clear();
             UpdateDirty();
         }
@@ -474,6 +591,13 @@ namespace TgsEdit.App.Views
         {
             if (_mis == null || _undo.Count == 0) return;
             EditGroup group = _undo.Pop();
+            if (group.BeforeAll != null)
+            {
+                _mis.RestoreBytes(group.BeforeAll);
+                _redo.Push(group);
+                AfterHistoryApply();
+                return;
+            }
             for (int i = group.Edits.Count - 1; i >= 0; i--)
             {
                 CellEdit edit = group.Edits[i];
@@ -487,6 +611,13 @@ namespace TgsEdit.App.Views
         {
             if (_mis == null || _redo.Count == 0) return;
             EditGroup group = _redo.Pop();
+            if (group.AfterAll != null)
+            {
+                _mis.RestoreBytes(group.AfterAll);
+                _undo.Push(group);
+                AfterHistoryApply();
+                return;
+            }
             foreach (CellEdit edit in group.Edits) WriteCell5(edit.X, edit.Y, edit.New);
             _undo.Push(group);
             AfterHistoryApply();
@@ -494,9 +625,21 @@ namespace TgsEdit.App.Views
 
         private void AfterHistoryApply()
         {
+            if (_mis == null)
+            {
+                _selUnit = -1;
+                _unitBrushTemplate = -1;
+            }
+            else
+            {
+                if (_selUnit >= _mis.UnitCount) _selUnit = (int)_mis.UnitCount - 1;
+                if (_unitBrushTemplate >= _mis.UnitCount) _unitBrushTemplate = _mis.UnitCount > 0 ? 0 : -1;
+            }
+            CloseUnitHoverTip();
             UpdateDirty();
             UpdateInspector();
             UpdateHistogram();
+            UpdateUnitEditor();
             if (Map != null) Map.InvalidateVisual();
             if (MiniMap != null) MiniMap.InvalidateVisual();
             if (Shell != null) Shell.RefreshStatus();
@@ -509,6 +652,155 @@ namespace TgsEdit.App.Views
             byte b2 = _mis.GetCellByte(e.X, e.Y, 2);
             byte b3 = _mis.GetCellByte(e.X, e.Y, 3);
             CoordText.Text = string.Format("X {0} · Y {1}　{2}", e.X, e.Y, TerrainCatalog.RenderName(b1, b2, b3));
+            ShowUnitHoverTip(e.X, e.Y);
+        }
+
+        private void ShowUnitHoverTip(int x, int y)
+        {
+            if (_mis == null || _unitDragging)
+            {
+                CloseUnitHoverTip();
+                return;
+            }
+            int index = FindUnitAt(x, y);
+            if (index < 0)
+            {
+                CloseUnitHoverTip();
+                return;
+            }
+            if (index == _unitTipUnit && _unitTip != null && _unitTip.IsOpen) return;
+            if (_unitTip == null)
+            {
+                _unitTip = new ToolTip
+                {
+                    Placement = PlacementMode.MousePoint,
+                    StaysOpen = true,
+                    HasDropShadow = false,
+                    Background = Brushes.Transparent,
+                    BorderThickness = new Thickness(0),
+                    Padding = new Thickness(0),
+                    IsHitTestVisible = false,
+                    HorizontalOffset = 18,
+                    VerticalOffset = 18
+                };
+            }
+            _unitTipUnit = index;
+            _unitTip.Content = BuildUnitHoverContent(index);
+            _unitTip.PlacementTarget = Map;
+            _unitTip.IsOpen = true;
+        }
+
+        private void CloseUnitHoverTip()
+        {
+            _unitTipUnit = -1;
+            if (_unitTip != null) _unitTip.IsOpen = false;
+        }
+
+        private FrameworkElement BuildUnitHoverContent(int index)
+        {
+            var border = new Border
+            {
+                Background = Ui.Brush("Brush.Surface2"),
+                BorderBrush = Ui.Brush("Brush.LineStrong"),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(6),
+                Padding = new Thickness(10, 8, 10, 9),
+                MaxWidth = 430
+            };
+            var root = new StackPanel();
+            int team = _mis.GetUnitTeam(index);
+            string name = _mis.GetUnitName(index);
+            if (string.IsNullOrEmpty(name)) name = "（自动命名）";
+            int group = (int)_mis.GetUnitGroup(index);
+            int type = (int)_mis.GetUnitType(index);
+            int level = (int)_mis.GetUnitLevel(index);
+            int variant = (int)_mis.GetUnitVariant(index);
+            RenUnitInfo renUnit = FindRenUnit(group, type);
+            var title = new TextBlock
+            {
+                Text = name + "　t" + team + " · " + TeamRoleLabel(team),
+                FontSize = 13,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = Ui.Brush("Brush.Text")
+            };
+            root.Children.Add(title);
+            root.Children.Add(new TextBlock
+            {
+                Text = (renUnit != null ? renUnit.Group + " · " + renUnit.Name : "组 " + group + " / 编号 " + type + "（.ren 未匹配）") +
+                       "　等级 " + level + " · 变体 " + variant,
+                FontSize = 11,
+                Foreground = Ui.Brush("Brush.Text3"),
+                Margin = new Thickness(0, 3, 0, 7)
+            });
+            root.Children.Add(new Border
+            {
+                Height = 1,
+                Background = Ui.Brush("Brush.LineSoft"),
+                Margin = new Thickness(0, 0, 0, 7)
+            });
+
+            bool filled = renUnit != null && _ren != null && _ren.IsSlotFilled(renUnit.Index, level, variant);
+            if (!filled)
+            {
+                root.Children.Add(new TextBlock
+                {
+                    Text = "该等级/变体没有有效 .ren 槽，暂无法显示 20 项数值。",
+                    FontSize = 11,
+                    Foreground = Ui.Brush("Brush.Text3"),
+                    TextWrapping = TextWrapping.Wrap
+                });
+            }
+            else
+            {
+                var grid = new Grid();
+                for (int c = 0; c < 8; c++)
+                {
+                    grid.ColumnDefinitions.Add(new ColumnDefinition
+                    {
+                        Width = new GridLength(c % 2 == 0 ? 56 : 34)
+                    });
+                }
+                for (int r = 0; r < 5; r++) grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+                for (int i = 0; i < UnitPanelLabels.Length; i++)
+                {
+                    int row = i / 4;
+                    int col = (i % 4) * 2;
+                    int value = _ren.GetSlotField(renUnit.Index, level, variant, UnitPanelOffsets[i]);
+                    var label = new TextBlock
+                    {
+                        Text = UnitPanelLabels[i],
+                        FontSize = 11,
+                        Foreground = Ui.Brush("Brush.Text3"),
+                        Margin = new Thickness(0, 1, 4, 1)
+                    };
+                    var val = new TextBlock
+                    {
+                        Text = value.ToString(CultureInfo.InvariantCulture),
+                        FontSize = 12,
+                        FontFamily = Ui.Font("Font.Mono"),
+                        Foreground = value < 0 ? Ui.Brush("Brush.WarnInk") : Ui.Brush("Brush.Text"),
+                        TextAlignment = TextAlignment.Right,
+                        Margin = new Thickness(0, 1, 8, 1)
+                    };
+                    Grid.SetRow(label, row);
+                    Grid.SetColumn(label, col);
+                    Grid.SetRow(val, row);
+                    Grid.SetColumn(val, col + 1);
+                    grid.Children.Add(label);
+                    grid.Children.Add(val);
+                }
+                root.Children.Add(grid);
+                root.Children.Add(new TextBlock
+                {
+                    Text = "REA：面板 20 项 ↔ .ren 槽 +0x58..+0xA4；袭/防目标域顺序 步兵/车辆/飞机/舰船/潜艇。",
+                    FontSize = 10,
+                    Foreground = Ui.Brush("Brush.Text3"),
+                    TextWrapping = TextWrapping.Wrap,
+                    Margin = new Thickness(0, 6, 0, 0)
+                });
+            }
+            border.Child = root;
+            return border;
         }
 
         private bool ApplyBrush(int x, int y)
@@ -766,6 +1058,7 @@ namespace TgsEdit.App.Views
         {
             _mapMouseInside = false;
             _edgePanTimer.Stop();
+            CloseUnitHoverTip();
         }
 
         private Point EdgeDirection()
@@ -1220,17 +1513,22 @@ namespace TgsEdit.App.Views
             UnitTypeButton.IsEnabled = has && _ren != null;
             UnitLevelButton.IsEnabled = has;
             UnitVariantButton.IsEnabled = has && _ren != null;
+            UnitTeamButton.IsEnabled = has;
             if (!has)
             {
                 UnitTypeText.Text = "—";
                 UnitLevelText.Text = "—";
                 UnitVariantText.Text = "—";
                 UnitVariantImage.Source = null;
+                UnitTeamText.Text = "—";
+                UnitTeamHint.Text = _mis != null ? "我方 = 玩家阵营 t" + _mis.PlayerTeam + "（.mis +0x10C4）" : string.Empty;
             }
 
             if (!has)
             {
                 UnitBody.Visibility = Visibility.Collapsed;
+                UnitFlagsAllButton.IsEnabled = false;
+                UnitFlagCountText.Text = "— / 8";
                 if (_unitBrushActive)
                     UnitHint.Text = "单位刷已开启：点击/拖动地图格子新增；再点一次网格按钮退出。";
                 else
@@ -1267,8 +1565,9 @@ namespace TgsEdit.App.Views
                     if (filled) UnitVariantImage.Source = GetVariantThumb(renUnit.Index, level, variant);
                 }
                 int team = _mis.GetUnitTeam(_selUnit);
-                UnitTeamBox.Text = team.ToString(CultureInfo.InvariantCulture);
+                UnitTeamText.Text = "t" + team + " · " + TeamRoleLabel(team);
                 UnitTeamSwatch.Background = TeamBrush(team);
+                UnitTeamHint.Text = "我方 = 玩家阵营 t" + _mis.PlayerTeam + "（.mis +0x10C4）";
                 UnitNameBox.Text = _mis.GetUnitName(_selUnit);
                 UnitCommanderBox.Text = _mis.GetUnitCommander(_selUnit);
                 UnitHint.Text = string.Format("记录 {0} / {1}　0x{2:X}；修改后点「写入关卡」保存。",
@@ -1279,11 +1578,15 @@ namespace TgsEdit.App.Views
                 EnsureUnitExtraControls();
                 for (int i = 0; i < _unitAttrBoxes.Count; i++)
                     _unitAttrBoxes[i].Text = _mis.GetUnitAttribute(_selUnit, i).ToString(CultureInfo.InvariantCulture);
-                for (int i = 0; i < 15; i++)
+                for (int i = 0; i < 8; i++)
                 {
                     CheckBox cb = UnitFlagGrid.Children[i] as CheckBox;
                     if (cb != null) cb.IsChecked = _mis.GetUnitFlag(_selUnit, i) != 0;
                 }
+                int flagCount = CountTacticFlags(_selUnit);
+                UnitFlagCountText.Text = flagCount + " / 8";
+                UnitFlagsAllText.Text = flagCount == 8 ? "全部清空" : "一键全选";
+                UnitFlagsAllButton.IsEnabled = true;
             }
             finally
             {
@@ -1298,39 +1601,61 @@ namespace TgsEdit.App.Views
                 for (int slot = 0; slot < 7; slot++)
                 {
                     int s = slot;
+                    var cell = new StackPanel { Margin = new Thickness(0, 0, 6, 6) };
+                    cell.Children.Add(new TextBlock
+                    {
+                        Text = UnitAttrNames[slot],
+                        FontSize = 10,
+                        Foreground = Ui.Brush("Brush.Text3"),
+                        Margin = new Thickness(0, 0, 0, 3),
+                        TextTrimming = TextTrimming.CharacterEllipsis
+                    });
                     var box = new TextBox
                     {
                         Style = Ui.Style("Input.Text"),
                         TextAlignment = TextAlignment.Right,
-                        Margin = new Thickness(0, 0, 6, 6),
-                        ToolTip = "属性 " + (slot + 1)
+                        ToolTip = UnitAttributeTooltip(slot)
                     };
                     box.LostFocus += delegate { ApplyUnitAttribute(s, box); };
                     box.KeyDown += delegate(object sender, KeyEventArgs e)
                     {
                         if (e.Key == Key.Enter) { ApplyUnitAttribute(s, box); Keyboard.ClearFocus(); }
                     };
+                    cell.Children.Add(box);
                     _unitAttrBoxes.Add(box);
-                    UnitAttrGrid.Children.Add(box);
+                    UnitAttrGrid.Children.Add(cell);
                 }
             }
             if (UnitFlagGrid.Children.Count == 0)
             {
-                for (int slot = 0; slot < 15; slot++)
+                for (int slot = 0; slot < 8; slot++)
                 {
                     int s = slot;
                     var cb = new CheckBox
                     {
                         Style = Ui.Style("Check"),
-                        Content = (slot + 1).ToString(CultureInfo.InvariantCulture),
+                        Content = TacticFlagNames[slot],
                         Margin = new Thickness(0, 0, 2, 2),
-                        ToolTip = "战术标志 " + (slot + 1)
+                        ToolTip = "战术 " + TacticFlagNames[slot] + "（标志 " + (slot + 1) + "，对象 +0x" +
+                                  (0x138 + slot * 4).ToString("X") + "）\n" + TacticFlagEffects[slot]
                     };
                     cb.Checked += delegate { ApplyUnitFlag(s, true); };
                     cb.Unchecked += delegate { ApplyUnitFlag(s, false); };
                     UnitFlagGrid.Children.Add(cb);
                 }
             }
+        }
+
+        private static string UnitAttributeTooltip(int slot)
+        {
+            string candidate = string.Empty;
+            if (slot == 2 || slot == 3 || slot == 4)
+                candidate = "；处于对象 +0x124/+0x128/+0x12C 的 99 值段，图2 对应「当前兵力/士气/训练」候选（[推断]，逐项顺序待验证）";
+            if (slot == 3) candidate += "；FUN_00402C60 心理战术评分读取此值：目标 +0x128 越低越容易被选为心理战术目标";
+            if (slot == 4) candidate += "；FUN_00402C60 的战术 7 评分会减去此值（目标 +0x12C）";
+            return UnitAttrNames[slot] + "（对象 +0x" + (0x11C + slot * 4).ToString("X") +
+                   "，关卡记录 +0x" + (0x5C + slot * 4).ToString("X") + "）" + candidate +
+                   "；未定名项保持原值（R8）";
         }
 
         private void UnitField_LostFocus(object sender, RoutedEventArgs e) { ApplyUnitField(sender as TextBox); }
@@ -1348,6 +1673,7 @@ namespace TgsEdit.App.Views
         {
             if (_suppressUnitUi || _mis == null || _selUnit < 0 || _selUnit >= _mis.UnitCount || box == null) return;
             string tag = box.Tag as string ?? string.Empty;
+            byte[] before = _mis.Build();
             bool changed = false;
             switch (tag)
             {
@@ -1361,18 +1687,14 @@ namespace TgsEdit.App.Views
                     break;
                 }
                 case "group": changed = SetUnitNumber(box, _mis.SetUnitGroup, _mis.GetUnitGroup); break;
-                case "team":
-                {
-                    uint v;
-                    if (!uint.TryParse(box.Text.Trim(), out v) || v > 6) break;
-                    _mis.SetUnitTeam(_selUnit, (byte)v);
-                    changed = true;
-                    break;
-                }
                 case "name": _mis.SetUnitName(_selUnit, box.Text); changed = true; break;
                 case "commander": _mis.SetUnitCommander(_selUnit, box.Text); changed = true; break;
             }
-            if (changed) AfterUnitEdit();
+            if (changed)
+            {
+                PushUnitSnapshot(before);
+                AfterUnitEdit();
+            }
             else UpdateUnitEditor();
         }
 
@@ -1389,19 +1711,24 @@ namespace TgsEdit.App.Views
             if (_suppressUnitUi || _mis == null || _selUnit < 0) return;
             uint v;
             if (!uint.TryParse(box.Text.Trim(), out v)) return;
+            byte[] before = _mis.Build();
             _mis.SetUnitAttribute(_selUnit, slot, v);
+            PushUnitSnapshot(before);
             AfterUnitEdit();
         }
 
         private void ApplyUnitFlag(int slot, bool on)
         {
             if (_suppressUnitUi || _mis == null || _selUnit < 0) return;
+            byte[] before = _mis.Build();
             _mis.SetUnitFlag(_selUnit, slot, on ? 1u : 0u);
+            PushUnitSnapshot(before);
             AfterUnitEdit();
         }
 
         private void AfterUnitEdit()
         {
+            CloseUnitHoverTip();
             if (Map != null) Map.InvalidateVisual();
             if (MiniMap != null) MiniMap.InvalidateVisual();
             UpdateDirty();
@@ -1435,9 +1762,11 @@ namespace TgsEdit.App.Views
                     Action = delegate
                     {
                         if (_mis == null || index < 0 || index >= _mis.UnitCount) return;
+                        byte[] before = _mis.Build();
                         _mis.SetUnitGroup(index, (uint)target.GroupIndex);
                         _mis.SetUnitType(index, (uint)target.UnitIndexInGroup);
                         NormalizeSlotForUnit(index);
+                        PushUnitSnapshot(before);
                         if (_selUnit == index) AfterUnitEdit();
                     }
                 });
@@ -1499,6 +1828,7 @@ namespace TgsEdit.App.Views
                     Action = delegate
                     {
                         if (_mis == null || index < 0 || index >= _mis.UnitCount) return;
+                        byte[] before = _mis.Build();
                         _mis.SetUnitLevel(index, (uint)level);
                         RenUnitInfo target = FindRenUnit((int)_mis.GetUnitGroup(index), (int)_mis.GetUnitType(index));
                         if (target != null)
@@ -1507,6 +1837,7 @@ namespace TgsEdit.App.Views
                             if (variants.Count > 0 && !variants.Contains((int)_mis.GetUnitVariant(index)))
                                 _mis.SetUnitVariant(index, (uint)variants[0]);
                         }
+                        PushUnitSnapshot(before);
                         if (_selUnit == index) AfterUnitEdit();
                     }
                 });
@@ -1543,7 +1874,9 @@ namespace TgsEdit.App.Views
                     Action = delegate
                     {
                         if (_mis == null || index < 0 || index >= _mis.UnitCount) return;
+                        byte[] before = _mis.Build();
                         _mis.SetUnitVariant(index, (uint)variant);
+                        PushUnitSnapshot(before);
                         if (_selUnit == index) AfterUnitEdit();
                     }
                 });
@@ -1611,14 +1944,72 @@ namespace TgsEdit.App.Views
             return bmp;
         }
 
+        private void UnitTeam_Click(object sender, RoutedEventArgs e)
+        {
+            if (_mis == null || _selUnit < 0 || _selUnit >= _mis.UnitCount) return;
+            int index = _selUnit;
+            int player = (int)_mis.PlayerTeam;
+            int current = _mis.GetUnitTeam(index);
+            var items = new List<OptionItem>();
+            for (int t = 0; t <= 6; t++)
+            {
+                int team = t;
+                uint rel = _mis.GetRelation(team, player);
+                string role = team == player ? "我方" : (rel != 0 ? "友军" : "敌军");
+                items.Add(new OptionItem
+                {
+                    Title = "t" + team + " · " + role + (team == current ? "　✓" : string.Empty),
+                    Sub = "与玩家 t" + player + " 的关系 rel[" + team + "][" + player + "] = " + rel,
+                    Swatch = TeamBrush(team),
+                    Action = delegate
+                    {
+                        if (_mis == null || index < 0 || index >= _mis.UnitCount) return;
+                        if (_mis.GetUnitTeam(index) == (byte)team) return;
+                        byte[] before = _mis.Build();
+                        _mis.SetUnitTeam(index, (byte)team);
+                        PushUnitSnapshot(before);
+                        if (_selUnit == index) AfterUnitEdit();
+                    }
+                });
+            }
+            ShowOptions(UnitTeamButton, items, 320);
+        }
+
+        private string TeamRoleLabel(int team)
+        {
+            if (_mis == null) return string.Empty;
+            int player = (int)_mis.PlayerTeam;
+            if (team == player) return "我方";
+            return _mis.GetRelation(team, player) != 0 ? "友军" : "敌军";
+        }
+
+        private int CountTacticFlags(int index)
+        {
+            int n = 0;
+            for (int i = 0; i < 8; i++) if (_mis.GetUnitFlag(index, i) != 0) n++;
+            return n;
+        }
+
+        private void UnitFlagsAll_Click(object sender, RoutedEventArgs e)
+        {
+            if (_mis == null || _selUnit < 0 || _selUnit >= _mis.UnitCount) return;
+            byte[] before = _mis.Build();
+            bool clear = CountTacticFlags(_selUnit) == 8;
+            for (int i = 0; i < 8; i++) _mis.SetUnitFlag(_selUnit, i, clear ? 0u : 1u);
+            PushUnitSnapshot(before);
+            AfterUnitEdit();
+        }
+
         private void UnitAdd_Click(object sender, RoutedEventArgs e)
         {
             if (_mis == null || _mis.UnitCount == 0 || _selX < 0) return;
             int template = _selUnit >= 0 ? _selUnit : 0;
             int x = _selX, y = _selY;
             if (_mis.HasUnitAt((uint)x, (uint)y) && !UnitFindFreeCell(x, y, out x, out y)) return;
+            byte[] before = _mis.Build();
             int index = _mis.AddUnitFromTemplate(template, (uint)x, (uint)y, true);
             if (index < 0) return;
+            PushUnitSnapshot(before);
             _selUnit = index;
             SelectCell(x, y);
             AfterUnitEdit();
@@ -1633,7 +2024,9 @@ namespace TgsEdit.App.Views
                 "删除单位「" + name + "」？\n\n单位表会缩短 0x118 字节；写入前会备份原文件。",
                 "删除单位", MessageBoxButton.YesNo, MessageBoxImage.Warning);
             if (r != MessageBoxResult.Yes) return;
+            byte[] before = _mis.Build();
             if (!_mis.RemoveUnit(_selUnit)) return;
+            PushUnitSnapshot(before);
             _selUnit = -1;
             AfterUnitEdit();
         }
@@ -1661,8 +2054,10 @@ namespace TgsEdit.App.Views
             if (_mis == null || !_unitBrushActive || _unitBrushTemplate < 0) return;
             if (x < 0 || y < 0 || x >= _mis.W || y >= _mis.H) return;
             if (_mis.HasUnitAt((uint)x, (uint)y)) return;
+            byte[] before = _mis.Build();
             int index = _mis.AddUnitFromTemplate(_unitBrushTemplate, (uint)x, (uint)y, true);
             if (index < 0) return;
+            PushUnitSnapshot(before);
             AfterUnitEdit();
         }
 
