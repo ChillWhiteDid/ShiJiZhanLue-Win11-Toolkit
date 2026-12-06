@@ -2,7 +2,7 @@
 
 数据编辑器 **TgsEdit 3.0**：新增**随机地图生成**（独立任务与覆盖当前关卡）和**地形过渡处理**，并修复随机地图的地形边界 / 河流 / 山体 / 道路连通性问题。
 
-> 本次发布的是数据编辑器（App Version 3.0）；Win11 运行工具包（`ddraw.dll` / `tgs-hook.dll`）仍为 v1.0，见 [v1.0 Release](https://github.com/ChillWhiteDid/ShiJiZhanLue-Win11-Toolkit/releases/tag/v1.0)。
+> 本次发布的是数据编辑器（App Version 3.0）；Win11 运行工具包（`ddraw.dll` / `tgs-hook.dll`）版本仍为 v1.0，**随本次 Release 一并附上**（见下载区），功能与 [v1.0 Release](https://github.com/ChillWhiteDid/ShiJiZhanLue-Win11-Toolkit/releases/tag/v1.0) 相同。
 
 ## 本版新增
 
@@ -24,15 +24,17 @@
 
 ## 下载
 
-- `ShiJiZhanLue-Editor-v3.0.zip`：便携版编辑器（`TgsEdit.exe` + `TgsEdit.Core.dll`），需要 **.NET Framework 4.8**（Windows 11 自带）。
-- `SHA256SUMS-editor.txt`：压缩包 SHA-256 校验值。
-- 本包不包含游戏本体；把原版《世纪战略》文件放在任意目录，启动后点「打开游戏目录…」选择即可。
-
+- `ShiJiZhanLue-v3.0.zip`：**v3.0 完整包** = 数据编辑器 3.0（`Editor\`）+ Win11 运行工具包 v1.0（`Win11-Toolkit\`），解压后两个目录各带使用说明。
+- `ShiJiZhanLue-Editor-v3.0.zip`：仅数据编辑器（`TgsEdit.exe` + `TgsEdit.Core.dll`），需要 **.NET Framework 4.8**（Windows 11 自带）。
+- `ShiJiZhanLue-Win11-Toolkit-v1.0.zip`：仅 Win11 运行工具包（`ddraw.dll` / `tgs-hook.dll` 中间层 + `tools\` / `build\` / `doc\`，空 `out\game` 占位），让原版游戏在 Win11 启动并进入关卡；版本仍为 v1.0，本次随 v3.0 一并提供。
+- `SHA256SUMS-v3.0.txt`：上面三个压缩包的 SHA-256 校验值。
+- 所有包都不包含游戏本体；把原版《世纪战略》文件放在任意目录（工具包放到其 `out\game` 或自行指定 `-GameDir`），编辑器启动后点「打开游戏目录…」选择即可。
 ## 验证
 
 - `build\build-editor.bat`：0 错误 / 0 警告
 - 单测：29 / 29
 - `tools\editor-regress.ps1`：构建 → 单测 → app-smoke（13 页 + 单位编辑 / 拖动 / 悬停 + 游戏渲染截图 + 写盘对话框 + 随机地图对话框 + 窗口图标自检）PASS
+- `dist\make-release.ps1 -Version 1.0`：工具包版本检查（`TGS_PROXY_VERSION` = `TGS_HOOK_VERSION` = 1.0）通过并打包
 
 ## 已知限制
 
