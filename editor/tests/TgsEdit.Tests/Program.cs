@@ -43,6 +43,11 @@ namespace TgsEdit.Tests
                 return DumpTerrainFrames(args);
             }
 
+            if (args != null && args.Length >= 3 && args[0] == "--transition-map")
+            {
+                return TransitionMapFile(args);
+            }
+
             _repo = FindRepoRoot();
             Console.WriteLine("repo root = " + (_repo ?? "(未找到)"));
             Console.WriteLine();
@@ -75,6 +80,7 @@ namespace TgsEdit.Tests
             Run("随机地图 边缘帧（b2 边掩码 / 丘陵森林季节帧 / 道路河流帧表）", TestRandomMapEdgeFrames);
             Run("随机地图 边界：无单位模板 / 零城市 / 放不下", TestRandomMapEdgeCases);
             Run("随机地图 覆盖模式（保留当前关卡标题/尺寸）", TestRandomMapOverwriteMode);
+            Run("地形过渡处理（山体保留 + 山脚自然过渡、城市/单位不动、幂等）", TestTerrainTransition);
 
             Console.WriteLine();
             Console.WriteLine(string.Format("TESTS: {0} passed, {1} failed, {2} skipped", _pass, _fail, _skip));
@@ -914,6 +920,262 @@ namespace TgsEdit.Tests
             Check(mis.Build().SequenceEqual(result.NewMisBytes), "覆盖模式重建字节不一致");
         }
 
+        /// <summary>
+        /// 「地形过渡处理」不变量：只在网格区改 +2/+4 两个字节（地形类型/头/城市/单位一律不动）、
+        /// 结果满足边掩码与季节组规则、且可重复调用（第二次 0 改动）。
+        /// </summary>
+        private static void TestTerrainTransition()
+        {
+            MisFile mis = LoadRandomMapSource("Data_0_0");
+            if (mis == null) { Skip("out\\game 样本不存在"); return; }
+            int w = (int)mis.W;
+            int h = (int)mis.H;
+            byte[] before = mis.Build();
+
+            // 原始地表/地物（用于判断 +1 只改在山脚一圈、山体组来自 +4 地物样式）
+            var origB1 = new byte[w * h];
+            var origB3 = new byte[w * h];
+            var origB4 = new byte[w * h];
+            for (int x = 0; x < w; x++)
+            {
+                for (int y = 0; y < h; y++)
+                {
+                    origB1[x * h + y] = mis.GetCellByte(x, y, 1);
+                    origB3[x * h + y] = mis.GetCellByte(x, y, 3);
+                    origB4[x * h + y] = mis.GetCellByte(x, y, 4);
+                }
+            }
+
+            // 人为破坏一格：清掉边掩码 / 地物帧，保证过渡处理一定有事可做（避开丘陵格，免得改掉它的季节组）
+            int dmgX = w / 2, dmgY = h / 2;
+            while (origB3[dmgX * h + dmgY] == TerrainFrames.CoverHill) dmgX = (dmgX + 1) % w;
+            mis.SetCellByte(dmgX, dmgY, 2, 0);
+            mis.SetCellByte(dmgX, dmgY, 4, 0);
+
+            int changed = TerrainTransition.Apply(mis);
+            Check(changed > 0, "地形过渡没有产生任何改动");
+
+            byte[] after = mis.Build();
+            Check(after.Length == before.Length, "地形过渡改变了文件长度");
+
+            // 1) 只允许改地图格的 +1/+2/+4；+1 变化必须落在某座丘陵周围 2 格内（山脚过渡范围）
+            int badOffsets = 0;
+            int badTerrain = 0;
+            for (int i = 0; i < Math.Min(before.Length, after.Length); i++)
+            {
+                if (before[i] == after[i]) continue;
+                int rel = i - mis.GridOffset;
+                if (rel < 0 || rel >= w * h * 5) { badOffsets++; continue; }
+                int channel = rel % 5;
+                if (channel != 1 && channel != 2 && channel != 4) { badOffsets++; continue; }
+                if (channel != 1) continue;
+                int cellIndex = rel / 5;
+                int cx = cellIndex / h;
+                int cy = cellIndex % h;
+                bool nearHill = false;
+                foreach (HexCoord c in HexGrid.WithinRadius(cx, cy, 2))
+                {
+                    if (c.X < 0 || c.Y < 0 || c.X >= w || c.Y >= h) continue;
+                    if (origB3[c.X * h + c.Y] == TerrainFrames.CoverHill) { nearHill = true; break; }
+                }
+                if (!nearHill) badTerrain++;
+            }
+            Check(badOffsets == 0, "地形过渡改到了网格 +1/+2/+4 以外的字节：" + badOffsets + " 处");
+            Check(badTerrain == 0, "地形过渡改了山脚以外格子的地表：" + badTerrain + " 处");
+
+            // 2) 幂等：再跑一次应为 0 改动
+            Check(TerrainTransition.Apply(mis) == 0, "地形过渡不幂等（第二次仍有改动）");
+
+            // 3) 边掩码语义 + 4) 丘陵/森林季节组全量校验
+            int b2Bad = 0;
+            int b4Bad = 0;
+            for (int x = 0; x < w; x++)
+            {
+                for (int y = 0; y < h; y++)
+                {
+                    byte b1 = mis.GetCellByte(x, y, 1);
+                    byte b3 = mis.GetCellByte(x, y, 3);
+                    int expected = 0;
+                    HexCoord[] nb = HexGrid.Neighbors(x, y);
+                    for (int k = 0; k < nb.Length; k++)
+                    {
+                        if (nb[k].X < 0 || nb[k].Y < 0 || nb[k].X >= w || nb[k].Y >= h) continue;
+                        byte nb1 = mis.GetCellByte(nb[k].X, nb[k].Y, 1);
+                        bool transition = b1 == 4 ? nb1 != 4 : nb1 != b1;
+                        if (transition) expected |= 1 << HexGrid.SideBit(k);
+                    }
+                    // 跨海桥格按深水处理（桥画片自带河流，不能叠加海岸帧）
+                    if (b1 == 4 && b3 == TerrainFrames.CoverBridge) expected = 0;
+                    if (mis.GetCellByte(x, y, 2) != expected) b2Bad++;
+
+                    byte b4 = mis.GetCellByte(x, y, 4);
+                    if (b3 == TerrainFrames.CoverForest)
+                    {
+                        int group = b1 == 3 ? 1 : (b1 == 2 ? 2 : 0);
+                        if (b4 / 4 != group) b4Bad++;
+                    }
+                }
+            }
+            Check(b2Bad == 0, "地形过渡后仍有不正确的边掩码：" + b2Bad + " 格");
+            Check(b4Bad == 0, "地形过渡后森林季节组不一致：" + b4Bad + " 格");
+
+            // 4) 丘陵：同一相连簇共用一个季节组，组 = 簇 +4 地物样式的多数（保留用户刷的山体样式）；
+            //    山脚 2 格范围内的平地/林地必须已调成某座邻近山体的组（靠 b2 过渡帧自然散开）
+            int hillBad = 0;
+            var expectedHillGroups = new Dictionary<int, int>();
+            var seenHill = new bool[w * h];
+            for (int start = 0; start < w * h; start++)
+            {
+                int sx = start / h;
+                int sy = start % h;
+                if (seenHill[start] || mis.GetCellByte(sx, sy, 3) != TerrainFrames.CoverHill) continue;
+                seenHill[start] = true;
+                var stack = new Stack<int>();
+                stack.Push(start);
+                var cluster = new List<int>();
+                cluster.Add(start);
+                var ring = new HashSet<int>();
+                while (stack.Count > 0)
+                {
+                    int cur = stack.Pop();
+                    int cx = cur / h;
+                    int cy = cur % h;
+                    HexCoord[] hnb = HexGrid.Neighbors(cx, cy);
+                    for (int k = 0; k < hnb.Length; k++)
+                    {
+                        if (hnb[k].X < 0 || hnb[k].Y < 0 || hnb[k].X >= w || hnb[k].Y >= h) continue;
+                        int ni = hnb[k].X * h + hnb[k].Y;
+                        if (mis.GetCellByte(hnb[k].X, hnb[k].Y, 3) == TerrainFrames.CoverHill)
+                        {
+                            if (!seenHill[ni]) { seenHill[ni] = true; stack.Push(ni); cluster.Add(ni); }
+                        }
+                        else
+                        {
+                            ring.Add(ni);
+                        }
+                    }
+                }
+                var count = new int[4];
+                foreach (int ci in cluster)
+                {
+                    // 季节组来自用户刷的 +4 地物样式（+4/4），不是该格地表
+                    int g = origB4[ci] / 4;
+                    if (g > 3) { byte b1 = origB1[ci]; g = b1 < 4 ? b1 : 0; }
+                    count[g]++;
+                }
+                int expect = 0;
+                for (int g = 1; g < 4; g++) if (count[g] > count[expect]) expect = g;
+                foreach (int ci in cluster)
+                {
+                    if (mis.GetCellByte(ci / h, ci % h, 4) / 4 != expect) hillBad++;
+                    expectedHillGroups[ci] = expect;
+                }
+            }
+
+            // 山脚 2 格内的裸地/林地：地表必须等于“距离最近的丘陵”的组（两个山体范围重叠时允许任一邻近组）
+            for (int x = 0; x < w; x++)
+            {
+                for (int y = 0; y < h; y++)
+                {
+                    byte b1 = mis.GetCellByte(x, y, 1);
+                    byte b3 = mis.GetCellByte(x, y, 3);
+                    if (b1 == 4 || b3 == TerrainFrames.CoverHill) continue;
+                    if (b3 != 0 && b3 != TerrainFrames.CoverForest) continue;
+                    var nearby = new HashSet<int>();
+                    for (int radius = 1; radius <= 2; radius++)
+                    {
+                        foreach (HexCoord c in HexGrid.Ring(x, y, radius))
+                        {
+                            if (c.X < 0 || c.Y < 0 || c.X >= w || c.Y >= h) continue;
+                            int ni = c.X * h + c.Y;
+                            int g;
+                            if (expectedHillGroups.TryGetValue(ni, out g)) nearby.Add(g);
+                        }
+                    }
+                    if (nearby.Count > 0 && !nearby.Contains(b1)) hillBad++;
+                }
+            }
+            Check(hillBad == 0, "丘陵季节组/山脚2格地表不符合邻近山体组：" + hillBad + " 处");
+
+            // 5) 用户反馈场景：草地上刷“旱地 + 灌木(b4=5)” → 保留旱地组山体（棕色岩石山），
+            //    山脚一圈草地改成旱地，边缘由过渡帧自然散开；再跑一次应已稳定
+            int tx = -1, ty = -1;
+            for (int y = 0; y < h && tx < 0; y++)
+            {
+                for (int x = 0; x < w; x++)
+                {
+                    if (mis.GetCellByte(x, y, 1) != 0 || mis.GetCellByte(x, y, 3) != 0) continue;
+                    bool allGrass = true;
+                    foreach (HexCoord c in HexGrid.WithinRadius(x, y, 2))
+                    {
+                        if (c.X < 0 || c.Y < 0 || c.X >= w || c.Y >= h) { allGrass = false; break; }
+                        if (mis.GetCellByte(c.X, c.Y, 1) != 0 || mis.GetCellByte(c.X, c.Y, 3) != 0) { allGrass = false; break; }
+                    }
+                    if (allGrass) { tx = x; ty = y; break; }
+                }
+            }
+            if (tx >= 0)
+            {
+                mis.SetCellByte(tx, ty, 2, 0);
+                mis.SetCellByte(tx, ty, 1, 1);   // 旱地
+                mis.SetCellByte(tx, ty, 3, TerrainFrames.CoverHill);
+                mis.SetCellByte(tx, ty, 4, 5);   // 旱地季节组 + 变体 1
+                Check(TerrainTransition.Apply(mis) > 0, "用户场景：地形过渡没有任何改动");
+                Check(mis.GetCellByte(tx, ty, 4) / 4 == 1,
+                    "用户场景：山体没有保留旱地组（b4=" + mis.GetCellByte(tx, ty, 4) + "）");
+                int ringBad = 0;
+                foreach (HexCoord c in HexGrid.WithinRadius(tx, ty, 2))
+                {
+                    if (c.X < 0 || c.Y < 0 || c.X >= w || c.Y >= h) continue;
+                    if (mis.GetCellByte(c.X, c.Y, 1) != 1) ringBad++;
+                }
+                Check(ringBad == 0, "用户场景：山脚 2 格范围没有改成旱地（" + ringBad + " 格）");
+                Check(TerrainTransition.Apply(mis) == 0, "用户场景：地形过渡不幂等");
+            }
+
+            // 6) 雪山场景（用户 2026-12-06 反馈）：旱地上刷“灌木 + 地物样式 12（雪组）”→
+            //    过渡必须保留雪组山体，并把山脚一圈地表改成雪地，不能用该格的旱地组覆盖用户选的样式
+            MisFile snowMis = LoadRandomMapSource("Data_0_0");
+            if (snowMis != null)
+            {
+                int w2 = (int)snowMis.W;
+                int h2 = (int)snowMis.H;
+                int sx = -1, sy = -1;
+                for (int y = 0; y < h2 && sx < 0; y++)
+                {
+                    for (int x = 0; x < w2; x++)
+                    {
+                        if (snowMis.GetCellByte(x, y, 1) != 0 || snowMis.GetCellByte(x, y, 3) != 0) continue;
+                        bool ok = true;
+                        foreach (HexCoord c in HexGrid.WithinRadius(x, y, 2))
+                        {
+                            if (c.X < 0 || c.Y < 0 || c.X >= w2 || c.Y >= h2) { ok = false; break; }
+                            if (snowMis.GetCellByte(c.X, c.Y, 1) != 0 || snowMis.GetCellByte(c.X, c.Y, 3) != 0) { ok = false; break; }
+                        }
+                        if (ok) { sx = x; sy = y; break; }
+                    }
+                }
+                if (sx >= 0)
+                {
+                    snowMis.SetCellByte(sx, sy, 1, 1);   // 旱地
+                    snowMis.SetCellByte(sx, sy, 2, 0);
+                    snowMis.SetCellByte(sx, sy, 3, TerrainFrames.CoverHill);
+                    snowMis.SetCellByte(sx, sy, 4, 12); // 雪组 + 变体 0（用户刷的样式）
+                    Check(TerrainTransition.Apply(snowMis) > 0, "雪山场景：地形过渡没有任何改动");
+                    Check(snowMis.GetCellByte(sx, sy, 4) / 4 == 3,
+                        "雪山场景：山体雪组被改掉了（b4=" + snowMis.GetCellByte(sx, sy, 4) + "）");
+                    int snowRingBad = 0;
+                    foreach (HexCoord c in HexGrid.WithinRadius(sx, sy, 2))
+                    {
+                        if (c.X < 0 || c.Y < 0 || c.X >= w2 || c.Y >= h2) continue;
+                        if (snowMis.GetCellByte(c.X, c.Y, 1) != 3) snowRingBad++;
+                    }
+                    Check(snowRingBad == 0, "雪山场景：山脚 2 格范围没有改成雪地（" + snowRingBad + " 格）");
+                    Check(TerrainTransition.Apply(snowMis) == 0, "雪山场景：地形过渡不幂等");
+                }
+            }
+        }
+
         private static void TestRandomMapEdgeFrames()
         {
             MisFile source = LoadRandomMapSource("Data_0_0");
@@ -1291,6 +1553,39 @@ namespace TgsEdit.Tests
             Console.WriteLine("  warnings=" + string.Join(" | ", result.Warnings));
             Console.WriteLine("  validator=" + (check2.Ok ? "OK" : check2.ErrorText));
             return check2.Ok ? 0 : 7;
+        }
+
+        // ================= 地形过渡（--transition-map，人工截图验收用） =================
+
+        /// <summary>
+        /// 命令行：对指定 .mis 执行一次地形过渡并另存。
+        /// 用法：TgsEdit.Tests.exe --transition-map &lt;in.mis&gt; &lt;out.mis&gt;
+        /// </summary>
+        private static int TransitionMapFile(string[] args)
+        {
+            string src;
+            string dst;
+            try
+            {
+                src = Path.GetFullPath(args[1]);
+                dst = Path.GetFullPath(args[2]);
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine("路径非法：" + ex.Message);
+                return 2;
+            }
+            string error;
+            MisFile mis = MisFile.Load(src, out error);
+            if (mis == null)
+            {
+                Console.WriteLine("载入失败：" + error);
+                return 1;
+            }
+            int changed = TerrainTransition.Apply(mis);
+            File.WriteAllBytes(dst, mis.Build());
+            Console.WriteLine("TRANSITION OK changed=" + changed + " -> " + dst);
+            return 0;
         }
 
         // ================= 地形帧导出（--dump-terrain-frames，人工核对 b2 边掩码用） =================

@@ -68,6 +68,20 @@
               <TextBlock Text="随机地图…" Margin="6,0,0,0" />
             </StackPanel>
           </Button>
+          <Button x:Name="TransitionButton" Style="{StaticResource Button.Base}" Height="28" Padding="10,0"
+                  Margin="8,0,0,0" VerticalAlignment="Center" IsEnabled="False"
+                  Click="TransitionButton_Click"
+                  ToolTip="不重新生成地图、不改地物类型/城市/单位：重算整张图的地形接壤过渡帧（海岸线、沙/雪/旱地边界、河流/道路/桥梁朝向）；为保留山体画片，山脚周围 2 格（18 格范围）的平地/林地地表会调成与山体同组。可用撤销回退。">
+            <StackPanel Orientation="Horizontal">
+              <c:IconPresenter Width="14" Height="14" Data="{StaticResource Icon.i-map}"
+                               Stroke="{StaticResource Brush.Text}" />
+              <TextBlock Text="地形过渡" Margin="6,0,0,0" />
+            </StackPanel>
+          </Button>
+          <CheckBox x:Name="AutoTransitionCheck" Margin="10,0,0,0" VerticalAlignment="Center"
+                    IsChecked="True" Checked="AutoTransitionCheck_Changed"
+                    Unchecked="AutoTransitionCheck_Changed" Content="写盘前自动过渡"
+                    ToolTip="勾选时，点「写入关卡」前会自动执行一次地形过渡处理（重算接壤过渡帧；山脚周围 2 格（18 格范围）的平地/林地会调成与山体同组，城市/单位不动）。" />
         </StackPanel>
         <TextBlock x:Name="MissionSub" Style="{StaticResource Text.PageSub}" Margin="0,4,0,0" />
       </StackPanel>

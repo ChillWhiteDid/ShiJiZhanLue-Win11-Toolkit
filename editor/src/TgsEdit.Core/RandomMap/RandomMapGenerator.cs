@@ -1918,38 +1918,17 @@ namespace TgsEdit.Core.RandomMap
 
             private void FinalizeCells()
             {
-                // b2 = 基础层「边掩码」（原版语义，位序 bit0=W、bit1=SW、bit2=SE、bit3=E、bit4=NE、bit5=NW）：
+                // b2 = 基础层「边掩码」（规则与编辑器的「地形过渡处理」共用 TerrainFrames 的实现）：
                 //   水面：陆地邻格掩码（0=深水，非 0=海岸；Sea 帧按掩码取海滩朝向）；
-                //   陆地：与自身 b1 不同的邻格掩码（Earth/Desert/Snow 帧按掩码取过渡边）。
+                //   陆地：与自身 b1 不同的邻格掩码（Earth/Desert/Snow 帧按掩码取过渡边）；
+                //   跨海桥格按深水（0）处理，避免桥下画出海滩环岛。
                 // 原版 23 个 .mis 统计：水面 99.11% 精确、陆地 98.4–99.5% 精确（b1=0 的 b2 渲染器
                 // 不读取——草地块固定用 b0%4——但原版数据同样写入，这里保持一致）。
                 for (int x = 0; x < _w; x++)
                 {
                     for (int y = 0; y < _h; y++)
                     {
-                        byte b1 = Get(x, y, 1);
-                        byte b3 = Get(x, y, 3);
-                        int mask = 0;
-                        // 跨海桥梁格：桥下按深水画（b2=0）。若沿用海岸掩码，会画出海滩环岛，
-                        // 在海上看起来像一块青色/沙滩色补丁。
-                        if (!(b1 == 4 && b3 == CoverBridge))
-                        {
-                            HexCoord[] nb = HexGrid.Neighbors(x, y);
-                            for (int k = 0; k < nb.Length; k++)
-                            {
-                                if (!In(nb[k].X, nb[k].Y)) continue;
-                                byte nb1 = Get(nb[k].X, nb[k].Y, 1);
-                                if (b1 == 4)
-                                {
-                                    if (nb1 != 4) mask |= 1 << HexGrid.SideBit(k);
-                                }
-                                else if (nb1 != b1)
-                                {
-                                    mask |= 1 << HexGrid.SideBit(k);
-                                }
-                            }
-                        }
-                        Set(x, y, 2, (byte)mask);
+                        Set(x, y, 2, (byte)TerrainFrames.EdgeMask(_grid, _w, _h, x, y));
                     }
                 }
 
@@ -1972,22 +1951,27 @@ namespace TgsEdit.Core.RandomMap
                                 int hillGroup = _hillGroup != null
                                     ? _hillGroup[x * _h + y]
                                     : Math.Min(Get(x, y, 1), (byte)3);
-                                Set(x, y, 4, (byte)(hillGroup * 4 + _rng.Next(4)));
+                                Set(x, y, 4, (byte)TerrainFrames.HillFrame(hillGroup, _rng.Next(4)));
                                 break;
                             case CoverForest:
                                 // 原版森林 b4：雪地 4..7、沙地 8..11、农田/旱地 0..3
-                                int forestGroup = Get(x, y, 1) == 3 ? 1 : (Get(x, y, 1) == 2 ? 2 : 0);
-                                Set(x, y, 4, (byte)(forestGroup * 4 + _rng.Next(4)));
+                                Set(x, y, 4, (byte)TerrainFrames.ForestFrame(Get(x, y, 1), _rng.Next(4)));
                                 break;
                             case CoverRiver:
-                                int riverMask = ConnectionMask(x, y, true);
-                                Set(x, y, 4, (byte)RiverFrame(riverMask, IsRiverMouth(x, y)));
-                                break;
+                                {
+                                    int riverMask = TerrainFrames.ConnectionMask(_grid, _w, _h, x, y, true);
+                                    bool mouth = TerrainFrames.IsRiverMouth(_grid, _w, _h, x, y);
+                                    Set(x, y, 4, (byte)TerrainFrames.RiverFrame(riverMask, mouth));
+                                    break;
+                                }
                             case CoverRoad:
-                                Set(x, y, 4, (byte)RoadFrame(ConnectionMask(x, y, false)));
+                                Set(x, y, 4, (byte)TerrainFrames.RoadFrame(
+                                    TerrainFrames.ConnectionMask(_grid, _w, _h, x, y, false)));
                                 break;
                             case CoverBridge:
-                                Set(x, y, 4, (byte)BridgeFrame(ConnectionMask(x, y, false), ConnectionMask(x, y, true)));
+                                Set(x, y, 4, (byte)TerrainFrames.BridgeFrame(
+                                    TerrainFrames.ConnectionMask(_grid, _w, _h, x, y, false),
+                                    TerrainFrames.ConnectionMask(_grid, _w, _h, x, y, true)));
                                 break;
                             case CoverCity:
                                 // 原版城市地面 b4 在 0..9 之间（城市外观变体）
@@ -1999,27 +1983,6 @@ namespace TgsEdit.Core.RandomMap
                         }
                     }
                 }
-            }
-
-            /// <summary>邻接方向掩码：bit0 W、bit1 E、bit2 NW、bit3 NE、bit4 SW、bit5 SE。</summary>
-            private int ConnectionMask(int x, int y, bool riverMode)
-            {
-                int mask = 0;
-                HexCoord[] nb = HexGrid.Neighbors(x, y);
-                for (int k = 0; k < nb.Length; k++)
-                {
-                    if (!In(nb[k].X, nb[k].Y)) continue;
-                    byte b3 = Get(nb[k].X, nb[k].Y, 3);
-                    bool connect;
-                    if (riverMode) connect = b3 == CoverRiver || b3 == CoverBridge;
-                    // 河流的方向掩码把「桥」也算作河道延续：原版统计里邻桥的河流格使用
-                    // 「河+桥」的组合帧（如 mask=0x18 直行 27 次），否则河到桥边会断头。
-                    // 道路/桥视为同一网络；城市不算方向连接（原版道路到城边用「端点帧」收口，
-                    // 帧表里没有把城市方向算进去的掩码）。
-                    else connect = b3 == CoverRoad || b3 == CoverBridge;
-                    if (connect) mask |= 1 << k;
-                }
-                return mask;
             }
 
             // ---------------------------------------------------------- 5. 部队
@@ -2253,109 +2216,6 @@ namespace TgsEdit.Core.RandomMap
                 return total > 0 ? sum / total : 0.5;
             }
 
-            // ---- 方向帧（b4） ----
-
-            /// <summary>
-            /// 原版 23 个 .mis 统计出的「邻接掩码 → b4 帧」表（道路与河流共用同一套直行/120° 弯帧）。
-            /// 掩码 bit 顺序：W=1, E=2, NW=4, NE=8, SW=16, SE=32。
-            /// </summary>
-            private static readonly int[] CanonicalMasks = { 3, 36, 24, 9, 6, 40, 33, 18, 20, 41, 22 };
-            private static readonly int[] CanonicalFrames = { 0, 1, 2, 4, 5, 6, 8, 9, 10, 12, 13 };
-
-            private static readonly Dictionary<int, int> SingleMaskFrames = new Dictionary<int, int>
-            {
-                { 1, 0 }, { 2, 0 }, { 4, 1 }, { 8, 2 }, { 16, 2 }, { 32, 1 }
-            };
-
-            private static readonly Dictionary<int, int> SingleMaskRiverFrames = new Dictionary<int, int>
-            {
-                { 1, 0 }, { 2, 0 }, { 4, 7 }, { 8, 2 }, { 16, 2 }, { 32, 14 }
-            };
-
-            /// <summary>河流源头端点帧（方向顺序 W,E,NW,NE,SW,SE）：原版统计的收尖泉眼帧。</summary>
-            private static readonly int[] SpringSingleRiverFrames = { 3, 15, 7, 11, 16, 14 };
-
-            /// <summary>河流入海口端点帧：沿轴向延续到水边（直行帧）。</summary>
-            private static readonly int[] MouthSingleRiverFrames = { 0, 0, 1, 2, 2, 1 };
-
-            private static int FrameForMask(int mask, Dictionary<int, int> singleFrames)
-            {
-                if (mask == 0) return 0;
-                int single;
-                if (singleFrames.TryGetValue(mask, out single)) return single;
-                for (int i = 0; i < CanonicalMasks.Length; i++)
-                {
-                    if (CanonicalMasks[i] == mask) return CanonicalFrames[i];
-                }
-                // 兜底：找重叠最多、多余连接最少的规范帧
-                int bestFrame = 0;
-                int bestScore = int.MinValue;
-                for (int i = 0; i < CanonicalMasks.Length; i++)
-                {
-                    int overlap = PopCount(mask & CanonicalMasks[i]) * 2 - PopCount(CanonicalMasks[i]);
-                    if (overlap > bestScore || (overlap == bestScore && CanonicalFrames[i] < bestFrame))
-                    {
-                        bestScore = overlap;
-                        bestFrame = CanonicalFrames[i];
-                    }
-                }
-                return bestFrame;
-            }
-
-            private static int PopCount(int v)
-            {
-                int n = 0;
-                while (v != 0) { n += v & 1; v >>= 1; }
-                return n;
-            }
-
-            private int RoadFrame(int mask)
-            {
-                return FrameForMask(mask, SingleMaskFrames);
-            }
-
-            private int RiverFrame(int mask, bool isMouth)
-            {
-                // 单方向端点：原版区分「源头」（收尖的泉眼）与「入海口」（延续到水边）两套帧。
-                if (mask != 0 && (mask & (mask - 1)) == 0)
-                {
-                    int d = 0;
-                    while (((mask >> d) & 1) == 0) d++;
-                    return isMouth ? MouthSingleRiverFrames[d] : SpringSingleRiverFrames[d];
-                }
-                return FrameForMask(mask, SingleMaskRiverFrames);
-            }
-
-            /// <summary>河/桥邻格之外还有水或地图边缘 → 视为入海口。</summary>
-            private bool IsRiverMouth(int x, int y)
-            {
-                HexCoord[] nb = HexGrid.Neighbors(x, y);
-                for (int k = 0; k < nb.Length; k++)
-                {
-                    if (!In(nb[k].X, nb[k].Y)) return true;
-                    if (Get(nb[k].X, nb[k].Y, 1) == 4) return true;
-                }
-                return false;
-            }
-
-            /// <summary>
-            /// 桥梁帧：从原版 96 个桥统计出 (道路轴向, 河流轴向) → b4 的对应表。
-            /// 桥的美术帧里自带一条河，河的方向必须与桥格两侧河流一致，否则桥面会与道路错位。
-            ///   道路 W–E：河 NW–SE→2，其它→1
-            ///   道路 NE–SW：河 W–E→3，其它→4
-            ///   道路 NW–SE：河 NE–SW→5，其它→0
-            /// </summary>
-            private int BridgeFrame(int roadMask, int riverMask)
-            {
-                if ((roadMask & 3) == 3) return riverMask == 24 ? 2 : 1;
-                if ((roadMask & 24) == 24) return riverMask == 3 ? 3 : 4;
-                if ((roadMask & 36) == 36) return riverMask == 24 ? 5 : 0;
-                // 端点/转弯等非常规桥（原版仅 10 例）：按道路主要方向退化选择
-                if ((roadMask & 3) != 0) return 1;
-                if ((roadMask & 36) != 0) return 0;
-                if ((roadMask & 24) != 0) return 3;
-                return 0;
-            }
         }
 
         // ======================= 最小堆（Dijkstra 用） =======================

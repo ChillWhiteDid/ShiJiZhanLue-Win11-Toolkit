@@ -14,6 +14,7 @@ using TgsEdit.App.Controls;
 using TgsEdit.App.Dialogs;
 using TgsEdit.App.Services;
 using TgsEdit.Core;
+using TgsEdit.Core.RandomMap;
 
 namespace TgsEdit.App.Views
 {
@@ -121,6 +122,8 @@ namespace TgsEdit.App.Views
         private readonly Stack<EditGroup> _undo = new Stack<EditGroup>();
         private readonly Stack<EditGroup> _redo = new Stack<EditGroup>();
         private EditGroup _stroke;
+        private bool _strokeTouchedHill;
+        private int _lastTerrainAdjusted;
         private byte[] _brushBytes;
         private bool _brushFromSelection;
         private readonly DispatcherTimer _edgePanTimer;
@@ -346,6 +349,8 @@ namespace TgsEdit.App.Views
             TabCitiesCount.Text = _mis.CityCount.ToString();
             TabUnitsCount.Text = _mis.UnitCount.ToString();
             if (RandomMapButton != null) RandomMapButton.IsEnabled = true;
+            if (TransitionButton != null) TransitionButton.IsEnabled = true;
+            if (AutoTransitionCheck != null) AutoTransitionCheck.IsEnabled = true;
         }
 
         private void ShowEmpty(string message)
@@ -363,6 +368,8 @@ namespace TgsEdit.App.Views
             TabCitiesCount.Text = string.Empty;
             TabUnitsCount.Text = string.Empty;
             if (RandomMapButton != null) RandomMapButton.IsEnabled = false;
+            if (TransitionButton != null) TransitionButton.IsEnabled = false;
+            if (AutoTransitionCheck != null) AutoTransitionCheck.IsEnabled = false;
             DirtyText.Text = string.Empty;
             WriteButton.IsEnabled = false;
             RevertButton.IsEnabled = false;
@@ -395,7 +402,10 @@ namespace TgsEdit.App.Views
                 : 0;
             DirtyText.Text = n > 0 ? "未保存 " + n + " 处" : string.Empty;
             bool has = _mis != null;
-            WriteButton.IsEnabled = has && _mis.IsDirty;
+            // 勾选「写盘前自动过渡」时，即使当前没有改动也允许点写入：写盘前会自动跑过渡，
+            // 过渡本身产生的改动再按正常流程确认/写盘。
+            bool autoTransition = AutoTransitionCheck != null && AutoTransitionCheck.IsChecked == true;
+            WriteButton.IsEnabled = has && (_mis.IsDirty || autoTransition);
             RevertButton.IsEnabled = has && _mis.IsDirty;
             ReloadButton.IsEnabled = has;
             if (UndoButton != null) UndoButton.IsEnabled = has && _undo.Count > 0;
@@ -511,6 +521,9 @@ namespace TgsEdit.App.Views
                     if (changed)
                     {
                         byte[] after = ReadCell5(tx, ty);
+                        // 画上/擦掉丘陵后，山脚周围 2 格的地表需要跟着调整（提交拖动时统一做）
+                        if (before[3] == TerrainFrames.CoverHill || after[3] == TerrainFrames.CoverHill)
+                            _strokeTouchedHill = true;
                         if (_stroke != null)
                             _stroke.Edits.Add(new CellEdit { X = tx, Y = ty, Old = before, New = after });
                     }
@@ -525,11 +538,64 @@ namespace TgsEdit.App.Views
         private void CommitStroke()
         {
             EditGroup group = _stroke;
+            bool touchedHill = _strokeTouchedHill;
             _stroke = null;
+            _strokeTouchedHill = false;
+
+            // 刚画/擦过丘陵：把山脚周围 2 格（18 格范围）里的裸地/林地地表调成山体所在组，
+            // 让山体画片落在同色地表上（并入同一次撤销，避免两段撤销）。
+            if (touchedHill && _mis != null)
+            {
+                if (group == null) group = new EditGroup();
+                int adjusted;
+                TerrainTransition.Apply(_mis, out adjusted, delegate(int ex, int ey, byte[] b, byte[] a)
+                {
+                    group.Edits.Add(new CellEdit { X = ex, Y = ey, Old = b, New = a });
+                });
+                _lastTerrainAdjusted = adjusted;
+            }
+
             if (group == null || group.Edits.Count == 0) return;
-            _undo.Push(group);
+            _undo.Push(MergeCellEdits(group));
             _redo.Clear();
             UpdateDirty();
+            UpdateHistogram();
+            if (Map != null) Map.InvalidateVisual();
+            if (MiniMap != null) MiniMap.InvalidateVisual();
+        }
+
+        /// <summary>
+        /// 同一格可能在一笔里被记录两次（先刷写、后过渡调整）：合并成一条，
+        /// Old 取第一次的旧值、New 取最后一次的新值；改回原样的条目丢弃，保证撤销语义正确。
+        /// </summary>
+        private EditGroup MergeCellEdits(EditGroup group)
+        {
+            if (group == null || group.Edits.Count < 2 || _mis == null) return group;
+            int h = (int)_mis.H;
+            var merged = new EditGroup { BeforeAll = group.BeforeAll, AfterAll = group.AfterAll };
+            var index = new Dictionary<int, int>();
+            foreach (CellEdit edit in group.Edits)
+            {
+                int key = edit.X * h + edit.Y;
+                int pos;
+                if (index.TryGetValue(key, out pos))
+                {
+                    merged.Edits[pos].New = edit.New;
+                }
+                else
+                {
+                    index[key] = merged.Edits.Count;
+                    merged.Edits.Add(edit);
+                }
+            }
+            var kept = new List<CellEdit>();
+            foreach (CellEdit edit in merged.Edits)
+            {
+                if (!BytesEqual(edit.Old, edit.New)) kept.Add(edit);
+            }
+            merged.Edits.Clear();
+            merged.Edits.AddRange(kept);
+            return merged;
         }
 
         private static bool BytesEqual(byte[] a, byte[] b)
@@ -584,6 +650,7 @@ namespace TgsEdit.App.Views
             _undo.Clear();
             _redo.Clear();
             _stroke = null;
+            _strokeTouchedHill = false;
             UpdateDirty();
         }
 
@@ -1131,6 +1198,69 @@ namespace TgsEdit.App.Views
                 });
             }
             ShowOptions(MissionButton, items, 420, true);
+        }
+
+        // ================= 地形过渡处理 =================
+
+        /// <summary>
+        /// 「地形过渡」按钮：只重算整张图的 +2 边掩码与 +4 地物方向/季节帧（与随机地图生成器共用
+        /// TerrainFrames/TerrainTransition），不重新生成地图、不改地形类型/城市/单位；
+        /// 改动计入撤销栈与「未保存」。
+        /// </summary>
+        private void TransitionButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (_mis == null) return;
+            int changed = ApplyTerrainTransition();
+            if (changed <= 0)
+            {
+                MessageBox.Show(Window.GetWindow(this),
+                    "整张图已经处于自然过渡状态，没有需要更新的格。", "地形过渡",
+                    MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
+            RefreshAll();
+            MessageBox.Show(Window.GetWindow(this),
+                string.Format("地形过渡完成：更新了 {0} 格。\n\n" +
+                              "· 山脚地表调整：{1} 格（山脚周围 2 格内为裸地/林地的格子，改成山体所在组）；\n" +
+                              "· 重算 +2 边掩码（海岸线、沙/雪/旱地接壤）与 +4 地物帧（河流/道路/桥朝向、森林季节组）；\n" +
+                              "· 山体保留原有季节组；地物类型、道路/河流、城市、单位均未改动；\n" +
+                              "· 已计入「未保存」改动，可用撤销 Ctrl+Z 回退。", changed, _lastTerrainAdjusted),
+                "地形过渡", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+
+        private void AutoTransitionCheck_Changed(object sender, RoutedEventArgs e)
+        {
+            // XAML 里 IsChecked="True" 会在 InitializeComponent 期间就触发 Checked，
+            // 此时写盘条的控件还没创建，不能直接更新按钮状态。
+            if (WriteButton == null || DirtyText == null) return;
+            UpdateDirty();
+        }
+
+        /// <summary>执行地形过渡并把改动记入撤销栈；返回改动格数（0 = 已是自然过渡状态）。</summary>
+        private int ApplyTerrainTransition()
+        {
+            if (_mis == null) return 0;
+            var group = new EditGroup();
+            int adjusted;
+            int changed = TerrainTransition.Apply(_mis, out adjusted, delegate(int x, int y, byte[] before, byte[] after)
+            {
+                group.Edits.Add(new CellEdit { X = x, Y = y, Old = before, New = after });
+            });
+            _lastTerrainAdjusted = adjusted;
+            if (group.Edits.Count > 0)
+            {
+                _undo.Push(group);
+                _redo.Clear();
+            }
+            if (changed > 0)
+            {
+                UpdateDirty();
+                UpdateHistogram();
+                if (Map != null) Map.InvalidateVisual();
+                if (MiniMap != null) MiniMap.InvalidateVisual();
+                if (Shell != null) Shell.RefreshStatus();
+            }
+            return changed;
         }
 
         // ================= 随机地图（新建独立任务） =================
@@ -2283,7 +2413,7 @@ namespace TgsEdit.App.Views
 
         private void Write_Click(object sender, RoutedEventArgs e)
         {
-            if (_mis == null || !_mis.IsDirty) return;
+            if (_mis == null) return;
             if (Shell == null || Shell.Game == null)
             {
                 MessageBox.Show(Window.GetWindow(this), "没有打开游戏目录，无法确定备份位置。", "写入关卡",
@@ -2291,16 +2421,37 @@ namespace TgsEdit.App.Views
                 return;
             }
 
+            // 勾选「写盘前自动过渡」：先按当前地图内容重算接壤过渡帧，再走正常写盘流程。
+            int autoTransitioned = 0;
+            if (AutoTransitionCheck != null && AutoTransitionCheck.IsChecked == true)
+            {
+                autoTransitioned = ApplyTerrainTransition();
+                if (autoTransitioned > 0) RefreshAll();
+            }
+            if (!_mis.IsDirty)
+            {
+                MessageBox.Show(Window.GetWindow(this),
+                    autoTransitioned > 0
+                        ? "已自动执行地形过渡（更新 " + autoTransitioned + " 格），但当前没有需要写入的改动。"
+                        : "当前没有需要写入的改动。",
+                    "写入关卡", MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
+
             string gameRoot = Shell.Game.RootPath;
             int changed = _mis.ChangedCellCount;
             string name = Path.GetFileName(_mis.FilePath);
+            string transitionLine = autoTransitioned > 0
+                ? "写盘前自动地形过渡：更新 " + autoTransitioned + " 格（山脚地表调整 " + _lastTerrainAdjusted + " 格）\n"
+                : string.Empty;
             string message = string.Format(
                 "即将写入 {0}\n\n" +
                 "改动：{1} 处（按格计，共 {2} 格）\n" +
-                "备份：{3}\\backup\\{0}.<时间戳>.bak\n" +
+                "{3}" +
+                "备份：{4}\\backup\\{0}.<时间戳>.bak\n" +
                 "流程：干跑统计 → 备份 → 写临时文件 → 原子替换 → 重读校验；\n" +
                 "任何一步失败都不会改动原文件。\n\n继续写入？",
-                name, changed, _mis.CellCount, gameRoot);
+                name, changed, _mis.CellCount, transitionLine, gameRoot);
 
             MessageBoxResult answer = MessageBox.Show(Window.GetWindow(this), message, "写入确认",
                 MessageBoxButton.YesNo, MessageBoxImage.Warning);
