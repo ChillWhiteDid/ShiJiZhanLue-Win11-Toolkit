@@ -10,7 +10,7 @@
     - 版本号须与源码内 TGS_PROXY_VERSION / TGS_HOOK_VERSION、git tag、GitHub Release 标题一致。
 
   包内容（不含游戏本体；不放仓库 README，项目说明见 GitHub 页面）：
-    bin\ddraw.dll、bin\tgs-hook.dll、tools\*、build\*、doc\*、LICENSE、
+    bin\ddraw.dll、bin\tgs-hook.dll、tools\（仅 start-game 与排障脚本）、build\*、doc\*、LICENSE、
     使用说明.txt、out\game\（空目录，仅占位文件）
 #>
 param(
@@ -50,7 +50,32 @@ New-Item -ItemType Directory -Path (Join-Path $stage 'bin') -Force | Out-Null
 Copy-Item -LiteralPath $ddraw -Destination (Join-Path $stage 'bin\ddraw.dll') -Force
 Copy-Item -LiteralPath $hook -Destination (Join-Path $stage 'bin\tgs-hook.dll') -Force
 
-foreach ($sub in @('tools', 'build', 'doc')) {
+# tools\ 只打包玩家/排障用脚本；开发、自检、解析研究类脚本不进发布包（Editor 有自己的启动器，不需要 start-editor.bat）
+$toolsExclude = @(
+    'start-editor.bat',      # 旧入口：依赖仓库 editor\ 源码路径；完整包用 Editor\启动编辑器.cmd
+    'editor-regress.ps1',    # 编辑器回归（需 dotnet SDK + 仓库源码）
+    'gen-icons.ps1',         # 编辑器图标生成（需设计源）
+    'hook-smoke.ps1',        # 逻辑层自检（开发验收用）
+    'make-windowed-test.ps1',# P1 窗口模式补丁实验
+    'mfm-tool.ps1',          # data1.mfm 容器研究工具
+    'mis-parse.ps1',         # .mis 格式解析/校验（研究）
+    'pa1-parse.ps1',         # .pa1 格式解析/导出（研究）
+    'ren-parse.ps1',         # .TgsUnit.ren 解析（研究）
+    'tgs-parse.ps1',         # .Tgs 存档解析/校验（研究）
+    'observe-game.ps1',      # 运行观察/调试
+    'res-probe.ps1',         # 分辨率探测实验
+    'README.md'              # 开发向工具说明（发布包用根目录「使用说明.txt」）
+)
+$toolsSrc = Join-Path $root 'tools'
+if (Test-Path -LiteralPath $toolsSrc) {
+    $toolsDst = Join-Path $stage 'tools'
+    New-Item -ItemType Directory -Path $toolsDst -Force | Out-Null
+    foreach ($f in (Get-ChildItem -LiteralPath $toolsSrc -File)) {
+        if ($toolsExclude -contains $f.Name) { continue }
+        Copy-Item -LiteralPath $f.FullName -Destination (Join-Path $toolsDst $f.Name) -Force
+    }
+}
+foreach ($sub in @('build', 'doc')) {
     $src = Join-Path $root $sub
     if (Test-Path -LiteralPath $src) {
         Copy-Item -LiteralPath $src -Destination (Join-Path $stage $sub) -Recurse -Force
@@ -76,8 +101,7 @@ $readme = @"
    tools\start-game.cmd -Screen 2560x1440     指定逻辑分辨率
    tools\start-game.cmd -DeployOnly           只部署、不启动
    tools\start-game.cmd -Restore              还原游戏目录（移除中间层 DLL）
-   tools\hook-smoke.ps1 -Force                自检（需 PowerShell；断言 ALL PASS）
-4. 需要重新构建时：安装 MinGW-w64 i686 gcc，设 TGS_GCC 或加入 PATH，运行 build\build-proxy.bat / build\build-hook.bat。
+4. 需要自己重新编译中间层时：从 GitHub 仓库获取源码，安装 MinGW-w64 i686 gcc（设 TGS_GCC 或加入 PATH），运行 build\build-proxy.bat / build\build-hook.bat。
 5. 文档：doc\shim\（中间层实现与验收）、doc\reverse\（逆向分析报告）；项目说明与源码见 GitHub 仓库页面。
 6. 游戏本体版权归原权利方所有，本包不包含、不再分发。
 "@

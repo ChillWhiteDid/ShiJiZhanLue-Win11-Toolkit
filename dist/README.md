@@ -41,8 +41,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File dist\make-release.ps1 -Versi
 ```
 ShiJiZhanLue-Win11-Toolkit-vX.Y\
 ├─ bin\ddraw.dll / bin\tgs-hook.dll   中间层与逻辑层 hook（构建产物）
-├─ tools\                             mfm-tool / start-game（.cmd+.ps1）/ hook-smoke / observe-game / res-probe …
-├─ build\                             三个构建脚本（可选：自己重新编译时需要 i686 gcc）
+├─ tools\                             start-game（.cmd + .ps1）/ remove-install-junction（排障用）
+├─ build\                             构建脚本（重新编译中间层用；需从仓库获取源码）
 ├─ doc\                               逆向与中间层文档
 ├─ out\game\PUT-GAME-FILES-HERE.txt   空目录占位：用户把原版游戏放这里
 ├─ LICENSE

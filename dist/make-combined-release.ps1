@@ -69,7 +69,7 @@ $readme = @"
 
 2. Win11-Toolkit\ —— Win11 运行工具包 v$ToolkitVersion
    - 把 bin\ddraw.dll 与 bin\tgs-hook.dll 放到原版游戏目录（Tgs.exe 同级）；
-   - tools\ 提供 start-game.ps1 / hook-smoke.ps1 等脚本，build\ 为构建脚本，doc\ 为实现与逆向文档；
+   - tools\ 提供 start-game.cmd / start-game.ps1 与排障脚本，build\ 为构建脚本，doc\ 为实现与逆向文档；
    - 更完整的用法见 Win11-Toolkit\使用说明.txt，或 GitHub 仓库 README / doc\shim\。
 
 来源与许可：MIT，见各目录 LICENSE。游戏本体版权归原权利方所有，本包不包含、不再分发。

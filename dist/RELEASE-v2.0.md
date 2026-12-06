@@ -33,13 +33,13 @@ net48 / WPF，13 页，直接读写原版数据文件：
 ## Win11 运行工具包（v1.0）
 
 - 中间层 `ddraw.dll` + 逻辑层 `tgs-hook.dll`，让原版游戏在 Win11 启动、跳过片头并进入关卡；
-- `tools\` 提供启动 / 截图 / 观测脚本，空 `out\game\` 用来放游戏文件，`build\` 为源码构建脚本，`doc\` 为实现与逆向文档；
+- `tools\` 提供 `start-game.cmd` / `start-game.ps1` 启动脚本与 `remove-install-junction.ps1` 排障脚本，空 `out\game\` 用来放游戏文件，`build\` 为构建脚本，`doc\` 为实现与逆向文档；
 - 不修改 `Tgs.exe`；游戏退出后自动清理联接。
 
 ## 下载
 
 - `ShiJiZhanLue-v2.0.zip`：完整包（数据编辑器 2.0 + Win11 运行工具包 v1.0）
-  - SHA-256：`492ceb4381fe79a7e112fae43cb000d7636e215ece4967676c5a41cd7dc72293`
+  - SHA-256：`a78f89c867363f0ab1d61999c2ab6ad6956476533ea68808de115da1db133b40`
 
 ## 运行
 
