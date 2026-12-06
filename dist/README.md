@@ -22,7 +22,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File dist\make-release.ps1 -Versi
 powershell -NoProfile -ExecutionPolicy Bypass -File dist\make-combined-release.ps1 -Version 2.0
 ```
 
-完整包内含 `Editor\`（`TgsEdit.exe` / `TgsEdit.Core.dll` / `启动编辑器.cmd` / `使用说明.txt`）与 `Win11-Toolkit\`（`bin\ddraw.dll` / `bin\tgs-hook.dll` / `tools\` / `build\` / `doc\` / 空 `out\game`），**不含游戏本体**；运行编辑器需要 .NET Framework 4.8（Win11 自带）。
+完整包内含 `Editor\`（`TgsEdit.exe` / `TgsEdit.Core.dll` / `启动编辑器.cmd` / `使用说明.txt`）与 `Win11-Toolkit\`（`bin\ddraw.dll` / `bin\tgs-hook.dll` / `tools\`（start-game + 排障）/ `doc\`（格式与实现文档）/ 空 `out\game`），**不含游戏本体**；运行编辑器需要 .NET Framework 4.8（Win11 自带）。
 ### 1.2 Win11 工具包 v1.0（完整包内已包含）
 
 ```powershell
@@ -42,8 +42,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File dist\make-release.ps1 -Versi
 ShiJiZhanLue-Win11-Toolkit-vX.Y\
 ├─ bin\ddraw.dll / bin\tgs-hook.dll   中间层与逻辑层 hook（构建产物）
 ├─ tools\                             start-game（.cmd + .ps1）/ remove-install-junction（排障用）
-├─ build\                             构建脚本（重新编译中间层用；需从仓库获取源码）
-├─ doc\                               逆向与中间层文档
+├─ doc\                               格式规格与实现文档（不含 evidence\ 证据图与 design\ 设计稿）
 ├─ out\game\PUT-GAME-FILES-HERE.txt   空目录占位：用户把原版游戏放这里
 ├─ LICENSE
 └─ 使用说明.txt（玩家向）

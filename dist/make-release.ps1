@@ -10,7 +10,7 @@
     - 版本号须与源码内 TGS_PROXY_VERSION / TGS_HOOK_VERSION、git tag、GitHub Release 标题一致。
 
   包内容（不含游戏本体；不放仓库 README，项目说明见 GitHub 页面）：
-    bin\ddraw.dll、bin\tgs-hook.dll、tools\（仅 start-game 与排障脚本）、build\*、doc\*、LICENSE、
+    bin\ddraw.dll、bin\tgs-hook.dll、tools\（仅 start-game 与排障脚本）、doc\（不含 evidence / design）、LICENSE、
     使用说明.txt、out\game\（空目录，仅占位文件）
 #>
 param(
@@ -75,10 +75,19 @@ if (Test-Path -LiteralPath $toolsSrc) {
         Copy-Item -LiteralPath $f.FullName -Destination (Join-Path $toolsDst $f.Name) -Force
     }
 }
-foreach ($sub in @('build', 'doc')) {
-    $src = Join-Path $root $sub
-    if (Test-Path -LiteralPath $src) {
-        Copy-Item -LiteralPath $src -Destination (Join-Path $stage $sub) -Recurse -Force
+# build\ 全是源码构建脚本（需要仓库源码 + MinGW gcc），不进发布包
+# doc\ 只带格式规格与实现文档：证据截图（*evidence\*）与编辑器 UI 设计稿（design\）不进发布包
+$docSrc = Join-Path $root 'doc'
+if (Test-Path -LiteralPath $docSrc) {
+    $docDst = Join-Path $stage 'doc'
+    foreach ($f in (Get-ChildItem -LiteralPath $docSrc -Recurse -File)) {
+        $rel = $f.FullName.Substring($docSrc.Length).TrimStart('\')
+        $parts = $rel -split '\\'
+        if ($parts -contains 'evidence' -or $parts -contains 'design') { continue }
+        $target = Join-Path $docDst $rel
+        $targetDir = Split-Path -Parent $target
+        if (-not (Test-Path -LiteralPath $targetDir)) { New-Item -ItemType Directory -Path $targetDir -Force | Out-Null }
+        Copy-Item -LiteralPath $f.FullName -Destination $target -Force
     }
 }
 # 不打包：out\logs、out\tmp、out\p1、out\p2、out\mfm、游戏本体（out\game 只留空目录占位）
@@ -101,7 +110,7 @@ $readme = @"
    tools\start-game.cmd -Screen 2560x1440     指定逻辑分辨率
    tools\start-game.cmd -DeployOnly           只部署、不启动
    tools\start-game.cmd -Restore              还原游戏目录（移除中间层 DLL）
-4. 需要自己重新编译中间层时：从 GitHub 仓库获取源码，安装 MinGW-w64 i686 gcc（设 TGS_GCC 或加入 PATH），运行 build\build-proxy.bat / build\build-hook.bat。
+4. 需要自己重新编译中间层时：从 GitHub 仓库获取源码与 build\ 脚本，安装 MinGW-w64 i686 gcc（设 TGS_GCC 或加入 PATH），运行 build\build-proxy.bat / build\build-hook.bat。
 5. 文档：doc\shim\（中间层实现与验收）、doc\reverse\（逆向分析报告）；项目说明与源码见 GitHub 仓库页面。
 6. 游戏本体版权归原权利方所有，本包不包含、不再分发。
 "@
