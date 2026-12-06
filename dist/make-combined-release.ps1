@@ -54,6 +54,34 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 [IO.Compression.ZipFile]::ExtractToDirectory($editorZip, (Join-Path $stage 'Editor'))
 [IO.Compression.ZipFile]::ExtractToDirectory($toolkitZip, (Join-Path $stage 'Win11-Toolkit'))
 
+# ---- 发版包内容校验（固定规则，权威副本见仓库根 AGENTS.md 的「发版规则」）----
+$required = @(
+    'Editor\TgsEdit.exe', 'Editor\TgsEdit.Core.dll', 'Editor\TgsEdit.exe.config',
+    'Editor\启动编辑器.cmd', 'Editor\使用说明.txt', 'Editor\LICENSE',
+    'Win11-Toolkit\bin\ddraw.dll', 'Win11-Toolkit\bin\tgs-hook.dll',
+    'Win11-Toolkit\tools\start-game.cmd', 'Win11-Toolkit\tools\start-game.ps1',
+    'Win11-Toolkit\tools\remove-install-junction.ps1',
+    'Win11-Toolkit\out\game\PUT-GAME-FILES-HERE.txt',
+    'Win11-Toolkit\LICENSE', 'Win11-Toolkit\使用说明.txt'
+)
+foreach ($rel in $required) {
+    if (-not (Test-Path -LiteralPath (Join-Path $stage $rel))) { throw ('完整包缺少必需文件：' + $rel) }
+}
+$allowedTools = @('start-game.cmd', 'start-game.ps1', 'remove-install-junction.ps1')
+foreach ($f in (Get-ChildItem -LiteralPath (Join-Path $stage 'Win11-Toolkit\tools') -File)) {
+    if ($allowedTools -notcontains $f.Name) { throw ('tools\ 含不允许进入发布包的文件：' + $f.Name + '（见 AGENTS.md 发版规则 4）') }
+}
+if (Test-Path -LiteralPath (Join-Path $stage 'Win11-Toolkit\build')) {
+    throw '完整包不应包含 build\（见 AGENTS.md 发版规则 4）'
+}
+$badDoc = Get-ChildItem -LiteralPath (Join-Path $stage 'Win11-Toolkit\doc') -Recurse -File | Where-Object { $_.FullName -match '\\(evidence|design)\\' }
+if ($badDoc) { throw ('doc\ 含禁止目录（evidence/design）：' + $badDoc[0].FullName) }
+$allowedTop = @('使用说明.txt', 'Editor', 'Win11-Toolkit')
+foreach ($item in (Get-ChildItem -LiteralPath $stage)) {
+    if ($allowedTop -notcontains $item.Name) { throw ('完整包根目录含多余内容：' + $item.Name) }
+}
+Write-Host '包内容校验通过（AGENTS.md 发版规则）'
+
 $readme = @"
 《世纪战略》v$Version 完整包
 ========================
@@ -75,6 +103,11 @@ $readme = @"
 来源与许可：MIT，见各目录 LICENSE。游戏本体版权归原权利方所有，本包不包含、不再分发。
 "@
 [IO.File]::WriteAllText((Join-Path $stage '使用说明.txt'), $readme, (New-Object System.Text.UTF8Encoding $true))
+
+# 固定文件时间戳，保证相同内容重复打包得到相同 SHA-256（便于发布校验与复查）
+$fixedTime = Get-Date '2020-01-01 00:00:00'
+foreach ($f in (Get-ChildItem -LiteralPath $stage -Recurse -File)) { $f.LastWriteTime = $fixedTime; $f.CreationTime = $fixedTime }
+foreach ($d in (Get-ChildItem -LiteralPath $stage -Recurse -Directory)) { $d.LastWriteTime = $fixedTime; $d.CreationTime = $fixedTime }
 
 if (Test-Path -LiteralPath $zipPath) { Remove-Item -LiteralPath $zipPath -Force }
 [IO.Compression.ZipFile]::CreateFromDirectory($stage, $zipPath, [IO.Compression.CompressionLevel]::Optimal, $false)

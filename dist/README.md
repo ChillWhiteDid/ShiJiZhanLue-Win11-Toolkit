@@ -52,11 +52,24 @@ ShiJiZhanLue-Win11-Toolkit-vX.Y\
 
 **不打包**：游戏本体（`Tgs.exe` / `data1.mfm` / `*.avi` / `Save` 等）、音乐、`out\logs` / `out\tmp` 等运行产物（第三方版权 + 体积）。
 
-## 3. 发版约定
+## 3. 发版约定（固定规则，权威副本见仓库根 [`AGENTS.md`](../AGENTS.md)）
 
-- **版本号一致**：编辑器 `editor\Directory.Build.props` 的 `<Version>` = `App.xaml.cs` 的 `AppVersion` = `git tag vX.Y` = Release 标题 `vX.Y`；工具包内部版本仍由 `TGS_PROXY_VERSION` / `TGS_HOOK_VERSION`（现为 1.0）决定。
-- 流程（完整包）：改编辑器版本 → `build\build-editor.bat` → `tools\editor-regress.ps1` PASS → `dist\make-editor-release.ps1 -Version X.Y` + `dist\make-release.ps1 -Version 1.0` → `dist\make-combined-release.ps1 -Version X.Y` → 提交 → 打 annotated tag → push main + tag → `gh release create vX.Y --notes-file dist\RELEASE-vX.Y.md dist\ShiJiZhanLue-vX.Y.zip`（**只上传完整包**）。
-- tag / Release 只在用户确认后创建。
+1. **唯一产物**：Release 只挂 `dist\ShiJiZhanLue-vX.Y.zip`（数据编辑器 + Win11 工具包）。**不再**单独发布编辑器包、工具包或校验和文件；完整包 SHA-256 写在发布说明里。
+2. **版本一致**：`editor\Directory.Build.props` 的 `<Version>` = `App.xaml.cs` 的 `AppVersion` = `git tag vX.Y` = Release 标题；工具包内部版本单独由 `TGS_PROXY_VERSION` / `TGS_HOOK_VERSION` 决定（当前 1.0）。
+3. **打包顺序**（不得跳步）：
+   ```powershell
+   build\build-editor.bat
+   powershell -NoProfile -ExecutionPolicy Bypass -File tools\editor-regress.ps1
+   powershell -NoProfile -ExecutionPolicy Bypass -File dist\make-editor-release.ps1 -Version X.Y
+   powershell -NoProfile -ExecutionPolicy Bypass -File dist\make-release.ps1 -Version 1.0
+   powershell -NoProfile -ExecutionPolicy Bypass -File dist\make-combined-release.ps1 -Version X.Y
+   ```
+   `make-combined-release.ps1` 会校验版本一致与包内容白名单，不通过直接失败。
+4. **包内容白名单**：`Editor\`（6 个文件）+ `Win11-Toolkit\`（`bin\` 两个 DLL、`tools\` 三个玩家/排障脚本、`doc\` 的 Markdown、空 `out\game`、LICENSE、使用说明）+ 顶层使用说明。**禁止**：`build\`、tools 的开发/研究脚本、`doc\**\evidence\**`、`doc\editor\design\**`、游戏本体（明细见 `AGENTS.md` §发版规则 4）。
+5. **发布说明** `dist\RELEASE-vX.Y.md`：以功能描述为主（不写版本对比流水），下载区只列完整包 + SHA-256。
+6. **提交流程**：提交（先经用户确认）→ `git tag -a vX.Y -m "vX.Y"` → push main + tag → `gh release create vX.Y --title "vX.Y" --notes-file dist\RELEASE-vX.Y.md dist\ShiJiZhanLue-vX.Y.zip`。
+7. **发布后检查**：Release 只有 1 个附件且大小/哈希与本地一致；`gh release list` 与 `git tag -l` 符合预期；工作树干净。
+8. 历史 tag / Release 的删除或改写只在用户明确要求时执行。
 
 ## 4. 历史
 
