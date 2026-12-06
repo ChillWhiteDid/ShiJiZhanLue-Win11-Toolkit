@@ -33,7 +33,7 @@ namespace TgsEdit.App.Views
         public override string StatusExtra { get { return "保存到 settings.json"; } }
         public override string StatusDotText { get { return "已保存"; } }
         public override bool StatusDotVisible { get { return true; } }
-        public override string StatusRight { get { return "v3.0"; } }
+        public override string StatusRight { get { return "v2.0"; } }
 
         public override void OnActivated()
         {
@@ -149,7 +149,7 @@ namespace TgsEdit.App.Views
         {
             AddGroupTitle("关于编辑器");
             AddFixedRow("名称", "世纪战略 · 数据编辑器（TgsEdit）", "WPF · net48");
-            AddFixedRow("版本", "正式版 3.0（随机地图生成/覆盖当前关卡 + 地形过渡与写盘前自动过渡 + 阶段 1–8 完成 + 单位编辑/拖动/悬停 + 战术与属性标注 + 备份恢复 + 雷达图）。", "3.0");
+            AddFixedRow("版本", "正式版 2.0（随机地图生成/覆盖当前关卡 + 地形过渡与写盘前自动过渡 + 阶段 1–8 完成 + 单位编辑/拖动/悬停 + 战术与属性标注 + 备份恢复 + 雷达图）。", "2.0");
             AddFixedRow("设计来源", "doc\\editor\\design\\shijizhanlue-editor（13 屏 HTML + tokens.css）。", "只读");
             AddGroupTitle("数据格式");
             AddFixedRow("任务关卡", ".mis 解析/重建 23 / 23。", "OK");

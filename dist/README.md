@@ -1,22 +1,29 @@
 ﻿# dist\ —— 便携包与发布
 
-**当前发布：数据编辑器 v3.0（2026-12-06，Release 同时附 Win11 工具包 v1.0 便携包）；Win11 工具包 v1.0（2026-11-30）**
+**当前发布：v2.0 完整包（数据编辑器 + Win11 运行工具包）；Win11 工具包 v1.0 亦包含在内**
 
 ## 1. 打包
 
-### 1.1 数据编辑器 v3.0
+### 1.1 完整包 v2.0（数据编辑器 + Win11 工具包）
+
+Release 只发布一个**完整包**：`dist\ShiJiZhanLue-v2.0.zip` = 数据编辑器 2.0（`Editor\`）+ Win11 运行工具包 v1.0（`Win11-Toolkit\`）。
 
 ```powershell
-# 前置：构建编辑器
+# 前置：构建编辑器与两个 DLL
 build\build-editor.bat
+build\build-proxy.bat
+build\build-hook.bat
 
-# 生成 dist\ShiJiZhanLue-Editor-v3.0.zip + SHA256SUMS-editor.txt
-powershell -NoProfile -ExecutionPolicy Bypass -File dist\make-editor-release.ps1 -Version 3.0
+# 1) 编辑器包（校验 Directory.Build.props 的 <Version> 与 AppVersion；内部中间产物，不单独发布）
+powershell -NoProfile -ExecutionPolicy Bypass -File dist\make-editor-release.ps1 -Version 2.0
+# 2) Win11 工具包（校验 TGS_PROXY_VERSION / TGS_HOOK_VERSION）
+powershell -NoProfile -ExecutionPolicy Bypass -File dist\make-release.ps1 -Version 1.0
+# 3) 完整包（Editor\ + Win11-Toolkit\ + 顶层使用说明；Release 只上传这个 zip）
+powershell -NoProfile -ExecutionPolicy Bypass -File dist\make-combined-release.ps1 -Version 2.0
 ```
 
-`make-editor-release.ps1` 会校验 `editor\Directory.Build.props` 的 `<Version>`、`App.xaml.cs` 的 `AppVersion` 与 `-Version` 一致。包内含 `TgsEdit.exe` / `TgsEdit.Core.dll` / `启动编辑器.cmd` / `使用说明.txt` / `LICENSE`，**不含游戏本体**，运行需要 .NET Framework 4.8。
-
-### 1.2 Win11 工具包 v1.0（历史）
+完整包内含 `Editor\`（`TgsEdit.exe` / `TgsEdit.Core.dll` / `启动编辑器.cmd` / `使用说明.txt`）与 `Win11-Toolkit\`（`bin\ddraw.dll` / `bin\tgs-hook.dll` / `tools\` / `build\` / `doc\` / 空 `out\game`），**不含游戏本体**；运行编辑器需要 .NET Framework 4.8（Win11 自带）。
+### 1.2 Win11 工具包 v1.0（完整包内已包含）
 
 ```powershell
 # 前置：先构建两个 DLL（见仓库 README §4.1 / build\README.md）
@@ -48,16 +55,11 @@ ShiJiZhanLue-Win11-Toolkit-vX.Y\
 
 ## 3. 发版约定
 
-- **版本号三处一致**：源码内 `TGS_PROXY_VERSION`（`shim\proxy\ddraw-proxy.c`）与 `TGS_HOOK_VERSION`（`shim\hook\tgs-hook.h`）→ `git tag vX.Y` → GitHub Release 标题 `vX.Y`。
-- 流程：改版本号 → 构建 → `hook-smoke` 正向断言通过（含版本横幅）→ `dist\make-release.ps1 -Version X.Y` → 提交 → 打 annotated tag → push main + tag → `gh release create`。
+- **版本号一致**：编辑器 `editor\Directory.Build.props` 的 `<Version>` = `App.xaml.cs` 的 `AppVersion` = `git tag vX.Y` = Release 标题 `vX.Y`；工具包内部版本仍由 `TGS_PROXY_VERSION` / `TGS_HOOK_VERSION`（现为 1.0）决定。
+- 流程（完整包）：改编辑器版本 → `build\build-editor.bat` → `tools\editor-regress.ps1` PASS → `dist\make-editor-release.ps1 -Version X.Y` + `dist\make-release.ps1 -Version 1.0` → `dist\make-combined-release.ps1 -Version X.Y` → 提交 → 打 annotated tag → push main + tag → `gh release create vX.Y --notes-file dist\RELEASE-vX.Y.md dist\ShiJiZhanLue-vX.Y.zip`（**只上传完整包**）。
 - tag / Release 只在用户确认后创建。
 
 ## 4. 历史
 
-- v3.0（2026-12-06）：数据编辑器新增随机地图生成（独立任务 + 覆盖当前关卡）、地形过渡处理（保留山体季节样式、山脚 2 格地表跟随、写盘前自动过渡、画山自动过渡）；修复随机地图地形边界/河流/山体/道路连通性与阵营配色；单测 29/29；同 Release 附 Win11 工具包 v1.0 便携包（约 28 MB）。
-- v2.4（2026-12-05）：关卡单位编辑增强（队伍下拉/我方标注、地图单位拖动、8 战术名称/tooltip/一键全选、7 属性名称化、悬停 20 项 .ren 数据）；单位操作接入撤销/重做；指挥官/军官字段 REA 解析与文档同步。
-- v2.3（2026-12-03）：数据编辑器新增关卡地图内单位编辑（类型/等级/变体下拉、变体缩略图、新增/删除/单位刷）与全编辑器「备份恢复」；保留 2.2 的地图渲染与地形编辑增强。
-- v2.2（2026-12-02）：数据编辑器新增游戏渲染道路/河流定位修复、玩家蓝/敌人红、地形页默认选择/地形刷/拖动/撤销重做/缩放平移，帧字段改名并支持滚轮调整；移除未实现的控制区开关。
-- v2.1（2026-12-02）：数据编辑器新增单位能力/地形移动消耗雷达图、六角地图任务栏图标；其余同 v2.0。
-- v2.0（2026-12-02）：数据编辑器 TgsEdit 2.0 发布（13 页；`.mis` / `.Tgs` / `.ren` 编辑 + 真实资源预览 + 游戏渲染视图；写盘备份/原子替换/重读校验）。Win11 中间层仍为 v1.0。
+- v2.0（2026-12-06）：完整包发布 = 数据编辑器 2.0 + Win11 运行工具包 v1.0；编辑器新增随机地图生成（独立任务 / 覆盖当前关卡，可预览与种子复现）、地形过渡（保留山体季节样式、山脚 2 格地表跟随、写盘前自动过渡、画山自动过渡），修复随机地图地形边界/河流/山体/道路连通性与阵营配色；保留 13 页与单位编辑等能力。
 - v1.0（2026-11-30）：首个公开版。Win11 可启动并进关卡；P2.1 逻辑层 hook（M2 分辨率、M3 选中框、M3b 地图栅格）；游戏退出后自动清理 `C:\TgsFinal` 联接；仓库 Standalone（无外部依赖）。发布包不含游戏本体。

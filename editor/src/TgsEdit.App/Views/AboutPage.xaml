@@ -81,7 +81,7 @@
 
           <TextBlock Text="版本" FontSize="11" Foreground="{StaticResource Brush.Text3}" Margin="0,18,0,0" />
           <TextBlock Margin="0,5,0,0" FontSize="13" Foreground="{StaticResource Brush.Text2}"
-                     Text="3.0 · 随机地图生成/覆盖当前关卡 + 地形过渡 + 13 页 + 单位地图编辑/拖动 + 战术/属性 + 备份恢复 + 雷达图" />
+                     Text="2.0 · 随机地图生成/覆盖当前关卡 + 地形过渡 + 13 页 + 单位地图编辑/拖动 + 战术/属性 + 备份恢复 + 雷达图" />
 
           <StackPanel Orientation="Horizontal" Margin="0,22,0,0">
             <Button Style="{StaticResource Button.Primary}" Height="28" Padding="14,0" Click="Settings_Click">
