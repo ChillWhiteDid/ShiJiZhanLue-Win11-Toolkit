@@ -22,7 +22,7 @@
     <AutoGenerateBindingRedirects>true</AutoGenerateBindingRedirects>
     <Company>TGS Toolkit</Company>
     <Product>TgsEdit</Product>
-    <Version>2.4</Version>
+    <Version>3.0</Version>
   </PropertyGroup>
 
   <ItemGroup>

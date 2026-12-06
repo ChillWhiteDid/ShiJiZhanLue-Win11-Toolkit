@@ -1,17 +1,17 @@
 ﻿# dist\ —— 便携包与发布
 
-**当前发布：数据编辑器 v2.4（2026-12-05）；Win11 工具包 v1.0（2026-11-30）**
+**当前发布：数据编辑器 v3.0（2026-12-06）；Win11 工具包 v1.0（2026-11-30）**
 
 ## 1. 打包
 
-### 1.1 数据编辑器 v2.4
+### 1.1 数据编辑器 v3.0
 
 ```powershell
 # 前置：构建编辑器
 build\build-editor.bat
 
-# 生成 dist\ShiJiZhanLue-Editor-v2.4.zip + SHA256SUMS-editor.txt
-powershell -NoProfile -ExecutionPolicy Bypass -File dist\make-editor-release.ps1 -Version 2.4
+# 生成 dist\ShiJiZhanLue-Editor-v3.0.zip + SHA256SUMS-editor.txt
+powershell -NoProfile -ExecutionPolicy Bypass -File dist\make-editor-release.ps1 -Version 3.0
 ```
 
 `make-editor-release.ps1` 会校验 `editor\Directory.Build.props` 的 `<Version>`、`App.xaml.cs` 的 `AppVersion` 与 `-Version` 一致。包内含 `TgsEdit.exe` / `TgsEdit.Core.dll` / `启动编辑器.cmd` / `使用说明.txt` / `LICENSE`，**不含游戏本体**，运行需要 .NET Framework 4.8。
@@ -54,6 +54,7 @@ ShiJiZhanLue-Win11-Toolkit-vX.Y\
 
 ## 4. 历史
 
+- v3.0（2026-12-06）：数据编辑器新增随机地图生成（独立任务 + 覆盖当前关卡）、地形过渡处理（保留山体季节样式、山脚 2 格地表跟随、写盘前自动过渡、画山自动过渡）；修复随机地图地形边界/河流/山体/道路连通性与阵营配色；单测 29/29。
 - v2.4（2026-12-05）：关卡单位编辑增强（队伍下拉/我方标注、地图单位拖动、8 战术名称/tooltip/一键全选、7 属性名称化、悬停 20 项 .ren 数据）；单位操作接入撤销/重做；指挥官/军官字段 REA 解析与文档同步。
 - v2.3（2026-12-03）：数据编辑器新增关卡地图内单位编辑（类型/等级/变体下拉、变体缩略图、新增/删除/单位刷）与全编辑器「备份恢复」；保留 2.2 的地图渲染与地形编辑增强。
 - v2.2（2026-12-02）：数据编辑器新增游戏渲染道路/河流定位修复、玩家蓝/敌人红、地形页默认选择/地形刷/拖动/撤销重做/缩放平移，帧字段改名并支持滚轮调整；移除未实现的控制区开关。

@@ -1,6 +1,6 @@
 ﻿# editor\ —— 世纪战略数据编辑器（TgsEdit）
 
-> **发布：v2.4（2026-12-05）** 便携包见 [GitHub Releases v2.4](https://github.com/ChillWhiteDid/ShiJiZhanLue-Win11-Toolkit/releases/tag/v2.4)，运行需要 **.NET Framework 4.8**；包内不含游戏本体。本版新增队伍下拉/我方标注、地图单位拖动、8 个游戏战术名称与 tooltip/一键全选、7 属性名称化、悬停显示 `.ren` 20 项数据，并把单位编辑全部纳入撤销/重做；同时同步指挥官/军官字段解析。打包命令：`powershell -NoProfile -ExecutionPolicy Bypass -File dist\make-editor-release.ps1 -Version 2.4`。
+> **发布：v3.0（2026-12-06）** 便携包见 [GitHub Releases v3.0](https://github.com/ChillWhiteDid/ShiJiZhanLue-Win11-Toolkit/releases/tag/v3.0)，运行需要 **.NET Framework 4.8**；包内不含游戏本体。本版新增随机地图生成（独立任务，可预览/种子复现）与「覆盖当前关卡」（保留标题、自动备份、原子写）、地形过渡（保留山体 `+4` 季节样式、山脚 2 格地表跟随、写盘前自动过渡、画山自动过渡），并修复随机地图地形边界/河流/山体/道路连通性与阵营配色。打包命令：`powershell -NoProfile -ExecutionPolicy Bypass -File dist\make-editor-release.ps1 -Version 3.0`。
 
 **.NET Framework 4.8 + WPF** 桌面编辑器：打开游戏目录，编辑 `.mis` 任务/关卡、`.Tgs` 存档、`.ren` 单位数值，并按规范安全写回（备份到 `<游戏根>\backup\`，原子替换 + 重读校验）。
 设计依据：[`../doc/editor/编辑器UI开发说明.md`](../doc/editor/编辑器UI开发说明.md) + [`../doc/editor/design/shijizhanlue-editor/`](../doc/editor/design/shijizhanlue-editor/)。
